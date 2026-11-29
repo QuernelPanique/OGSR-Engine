@@ -207,6 +207,7 @@ Flags64 ps_r2_ls_flags = {
 };
 
 BOOL ps_no_scale_on_fade = 0; // Alundaio
+float ps_op22_detail_fade_start = 0.f; // OP22 (29.11 gamma): доля радиуса травы без уменьшения (0 - как было)
 
 float ps_r2_df_parallax_h = 0.02f;
 float ps_r2_df_parallax_range = 60.f;
@@ -1041,6 +1042,7 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r_op22_light_shadow_dist", &ps_op22_light_shadow_dist, 0.f, 500.f); // OP22
 
     CMD4(CCC_Integer, "r__no_scale_on_fade", &ps_no_scale_on_fade, 0, 1); // Alundaio
+    CMD4(CCC_Float, "op22_detail_fade_start", &ps_op22_detail_fade_start, 0.f, 0.95f); // OP22 (29.11 gamma): на лету
 
     //	Allow real-time fog config reload
 #ifdef DEBUG

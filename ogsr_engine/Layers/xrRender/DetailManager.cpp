@@ -160,6 +160,7 @@ void CDetailManager::Unload()
 
 extern ECORE_API float r_ssaDISCARD;
 extern BOOL ps_no_scale_on_fade;
+extern float ps_op22_detail_fade_start; // OP22 (29.11 gamma)
 
 static float go_to_target(float& current, const float target)
 {
@@ -189,7 +190,9 @@ void CDetailManager::UpdateVisibleM()
     View.CreateFromMatrix(Device.mFullTransformSaved, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
 
     const float fade_limit_sqr = dm_fade * dm_fade;
-    const float fade_start_sqr = 1.f * 1.f;
+    // OP22 (29.11 gamma): op22_detail_fade_start - доля радиуса, до которой трава полного размера (0 - как было: уменьшение с 1 м).
+    const float op22_fade_start = std::max(1.f, std::clamp(ps_op22_detail_fade_start, 0.f, 0.95f) * dm_fade);
+    const float fade_start_sqr = op22_fade_start * op22_fade_start;
 
     const float fade_range = fade_limit_sqr - fade_start_sqr;
 
