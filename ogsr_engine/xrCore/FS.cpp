@@ -39,6 +39,8 @@ XRCORE_API void dump_file_mappings()
 {
     std::scoped_lock<decltype(g_file_mappings_Mutex)> lock(g_file_mappings_Mutex);
 
+    // OP22 (29.11 gamma): снимок счётчиков под той же блокировкой, что и фоновое отображение DDS.
+    Msg("* [x-ray]: file mapping: memory[%d K], count[%d]", g_file_mapped_memory / 1024, g_file_mapped_count);
     Msg("* active file mappings (%d):", g_file_mappings.size());
 
     FILE_MAPPINGS::const_iterator I = g_file_mappings.begin();

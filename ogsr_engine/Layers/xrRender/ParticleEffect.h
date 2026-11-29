@@ -20,6 +20,7 @@ protected:
     int m_HandleActionList;
 
     u32 m_MemDT;
+    u32 m_SpriteStep = 0; // OP22 (29.11 gamma): длительность шага со снимком, 0 — история недоступна.
 
     Fvector m_InitialPosition;
 

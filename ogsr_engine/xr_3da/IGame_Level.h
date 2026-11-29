@@ -92,6 +92,9 @@ public:
     virtual bool is_removing_objects() const = 0;
 
     virtual void script_gc() const = 0;
+
+    // OP22 (29.11 gamma): прогрев остатка очереди после завершения задач кадра.
+    virtual void PrefetchQueuedSpawnVisual() = 0;
 };
 
 //-----------------------------------------------------------------------------------------------------------

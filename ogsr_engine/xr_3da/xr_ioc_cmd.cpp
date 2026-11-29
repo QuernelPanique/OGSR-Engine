@@ -37,6 +37,10 @@ static int op22_cse_lookup = 1;
 static int op22_destroy_lookup = 1;
 static int op22_spawn_parent_index = 1;
 
+// OP22 (29.11 gamma): прогрев выключен по умолчанию, состояние доступно задачам спавна.
+std::atomic<bool> g_op22_spawn_prefetch{false};
+static int op22_spawn_prefetch = 0;
+
 class CCC_Op22PerfSwitch : public CCC_Integer
 {
     std::atomic<bool>& active;
@@ -682,6 +686,7 @@ void CCC_Register()
     CMD3(CCC_Op22PerfSwitch, "op22_cse_lookup", &op22_cse_lookup, g_op22_cse_lookup);
     CMD3(CCC_Op22PerfSwitch, "op22_destroy_lookup", &op22_destroy_lookup, g_op22_destroy_lookup);
     CMD3(CCC_Op22PerfSwitch, "op22_spawn_parent_index", &op22_spawn_parent_index, g_op22_spawn_parent_index);
+    CMD3(CCC_Op22PerfSwitch, "op22_spawn_prefetch", &op22_spawn_prefetch, g_op22_spawn_prefetch); // OP22 (29.11 gamma): прогрев до спавна.
     CMD4(CCC_Integer, "op22_timing_log", &g_op22_timing_log, 0, 1); // OP22: замеры окон/текстур/XML в лог
     CMD4(CCC_Integer, "op22_box_sleep", &g_op22_box_sleep, 0, 1);
     CMD4(CCC_Integer, "lua_gctimeout", &psLUA_GCTIMEOUT_MIN, 1000, 16000);

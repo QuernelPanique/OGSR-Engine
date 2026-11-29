@@ -27,6 +27,7 @@
 #endif // MASTER_GOLD
 
 #include "ai_debug.h"
+#include "alife_storage_manager.h" // OP22 (29.11 gamma): завершение фоновой записи сейва.
 
 static void* ode_alloc(size_t size) { return xr_malloc(size); }
 static void* ode_realloc(void* ptr, size_t oldsize, size_t newsize) { return xr_realloc(ptr, newsize); }
@@ -134,6 +135,8 @@ void CGamePersistent::OnAppStart()
 
 void CGamePersistent::OnAppEnd()
 {
+    // OP22 (29.11 gamma): публикуем последний сейв до выключения игровых подсистем.
+    CALifeStorageManager::finish_pending_save();
     if (m_pMainMenu->IsActive())
         m_pMainMenu->Activate(false);
 
@@ -519,6 +522,8 @@ extern bool RESET_SECTORS_HACK;
 
 void CGamePersistent::OnFrame()
 {
+    // OP22 (29.11 gamma): публикуем готовый файл и при открытом меню.
+    CALifeStorageManager::finish_pending_save(false);
     if (g_tutorial2)
     {
         g_tutorial2->Destroy();
@@ -648,6 +653,8 @@ void CGamePersistent::OnEvent(EVENT E, u64 P1, u64 P2)
 {
     if (E == eQuickLoad)
     {
+        // OP22 (29.11 gamma): новый сейв мог начаться после постановки события загрузки в очередь.
+        CALifeStorageManager::finish_pending_save();
         if (Device.Paused())
             Device.Pause(FALSE, TRUE, TRUE, "eQuickLoad");
 

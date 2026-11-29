@@ -52,6 +52,7 @@ class CRender : public IRender_interface, public pureFrame
 {
     friend class dxStatsRender;
     void update_ssfx_options(); // OP22 (28.11 perf): читаем настройки перед созданием RT и шейдеров.
+    u32 op22_lamp_cache_level_generation{}; // OP22 (29.11 gamma): идентификатор срока жизни статики уровня.
 
 public:
     enum : u32
@@ -93,6 +94,7 @@ public:
         s32 s_used, s_merged, s_finalclip;
         u32 o_queries, o_culled;
         u32 ic_total, ic_culled;
+        size_t op22_static_root_entries{}; // OP22 (29.11 gamma): входы в корни после завершения задачи статики.
     } stats;
 
 public:
@@ -171,7 +173,7 @@ public:
     void DrawRTTextures() override;
 
 public:
-    void main_pass_static(R_dsgraph_structure& dsgraph);
+    void main_pass_static(R_dsgraph_structure& dsgraph, bool multifrustum); // OP22 (29.11 gamma): настройка снята до запуска задачи.
     void main_pass_dynamic(R_dsgraph_structure& dsgraph, bool fill_lights);
 
     void render_forward();
@@ -261,6 +263,9 @@ public:
     virtual void level_Unload();
 
     static ID3DBaseTexture* texture_load(LPCSTR fRName, u32& ret_msize);
+    // OP22 (29.11 gamma): путь выбирается до декодирования. false — путь в $game_saves$, нужен синхронный доступ.
+    static bool texture_find_dds(LPCSTR name, string_path& path);
+    static ID3DBaseTexture* texture_load_dds(LPCSTR path, const IReader& file, u32& ret_msize);
 
     virtual HRESULT shader_compile(LPCSTR name, DWORD const* pSrcData, UINT SrcDataLen, LPCSTR pFunctionName, LPCSTR pTarget, DWORD Flags, void*& result);
 
@@ -317,6 +322,7 @@ public:
     virtual void models_Clear(BOOL b_complete);
     virtual void models_savePrefetch();
     virtual void models_begin_prefetch1(bool val);
+    bool PrefetchSpawnVisual(LPCSTR name) override; // OP22 (29.11 gamma): прогрев в штатном пуле моделей.
 
     // Occlusion culling
     //virtual BOOL occ_visible(vis_data& V);

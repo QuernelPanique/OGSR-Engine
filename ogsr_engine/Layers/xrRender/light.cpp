@@ -1,6 +1,8 @@
 #include "StdAfx.h"
 #include "light.h"
 
+#include <cstring>
+
 constexpr float RSQRTDIV2 = 0.70710678118654752440084436210485f;
 
 light::light(void) : ISpatial(g_SpatialSpace)
@@ -164,6 +166,10 @@ void light::set_rotation(const Fvector& D, const Fvector& R)
 
 void light::spatial_move()
 {
+    // OP22 (29.11 gamma): сбрасываем список статики при движении, независимо от smapvis.
+    if (lamp_static_cache.stable_frames)
+        lamp_static_cache.invalidate();
+
     switch (flags.type)
     {
     case IRender_Light::POINT: {
@@ -207,6 +213,39 @@ void light::spatial_move()
         for (auto& svi : svis)
             svi.invalidate();
     }
+}
+
+// OP22 (29.11 gamma): 32 обработки без изменения объёма лампы, по образцу xray-monolith (themrdemonized).
+std::optional<StaticTraversalPlan>* light::prepare_lamp_static_plan(u32 level_generation, float max_render_distance)
+{
+    constexpr u32 warmup_frames = 32;
+    auto& cache = lamp_static_cache;
+    if (!ps_op22_lamp_static_cache)
+    {
+        if (cache.stable_frames)
+            cache.invalidate();
+        return nullptr;
+    }
+
+    // Матрица учитывает также поворот вокруг оси и параметры проекции без spatial_move().
+    if (!cache.stable_frames || cache.level_generation != level_generation || cache.sector_id != spatial.sector_id ||
+        cache.max_render_distance != max_render_distance || std::memcmp(&cache.position, &position, sizeof(position)) != 0 ||
+        std::memcmp(&cache.combine, &X.S.combine, sizeof(X.S.combine)) != 0)
+    {
+        cache.invalidate();
+        cache.level_generation = level_generation;
+        cache.sector_id = spatial.sector_id;
+        cache.max_render_distance = max_render_distance;
+        cache.position = position;
+        cache.combine = X.S.combine;
+    }
+
+    if (cache.stable_frames < warmup_frames)
+    {
+        ++cache.stable_frames;
+        return nullptr;
+    }
+    return &cache.plan;
 }
 
 vis_data& light::get_homdata()

@@ -20,6 +20,7 @@
 #include <mutex>
 
 extern int g_op22_frame_stats;
+extern std::atomic<bool> g_op22_spawn_prefetch; // OP22 (29.11 gamma): прогрев только по запросу.
 
 // OP22 (28.11 perf): счётчик в мкс и метка кадра хранятся вместе, чтобы запоздавшая задача не попала в следующий кадр.
 int g_op22_hitch_log = 1;
@@ -106,6 +107,13 @@ static void op22_hitch_finish(const Op22FrameProfile& profile, bool in_game, flo
         times[static_cast<unsigned>(Op22HitchStage::gc)], times[static_cast<unsigned>(Op22HitchStage::alife)],
         times[static_cast<unsigned>(Op22HitchStage::destroy)], times[static_cast<unsigned>(Op22HitchStage::spawn)],
         times[static_cast<unsigned>(Op22HitchStage::tex)], texture_name);
+
+    // OP22 (29.11 gamma): tex из первой строки может входить в любой из этих интервалов.
+    const float spawn_prefetch = times[static_cast<unsigned>(Op22HitchStage::spawn_prefetch)];
+    const float spawn_create = times[static_cast<unsigned>(Op22HitchStage::spawn_create)];
+    const float spawn_net = times[static_cast<unsigned>(Op22HitchStage::spawn_net)];
+    if (spawn_prefetch > 0.f || spawn_create > 0.f || spawn_net > 0.f)
+        Msg("[OP22 spawn] frame=%u prefetch=%.2f create=%.2f net_Spawn=%.2f", Device.dwFrame, spawn_prefetch, spawn_create, spawn_net);
 }
 
 //#define LOG_SECOND_THREAD_STATS
@@ -459,12 +467,14 @@ void CRenderDevice::on_idle()
         Statistic->RenderTOTAL_Real.FrameStart();
         Statistic->RenderTOTAL_Real.Begin();
 
+        // OP22 (29.11 gamma): для прогрева нужен кадр с готовым рендером.
+        bool op22_render_ready = false;
         if (b_is_Active)
         {
             ZoneScopedN("DoRender");
 
             const auto op22_begin_start = op22_profile.now(op22_profile.detailed);
-            const bool op22_render_ready = Begin();
+            op22_render_ready = Begin();
             op22_profile.sample.begin = op22_profile.since(op22_begin_start);
             if (op22_render_ready)
             {
@@ -539,6 +549,12 @@ void CRenderDevice::on_idle()
             }
 #endif
         }
+
+        // OP22 (29.11 gamma): пул и ресурсы трогаем после рендера и ожидания задач кадра.
+        if (g_op22_spawn_prefetch.load(std::memory_order_relaxed) && op22_render_ready && g_op22_ingame && g_pGameLevel &&
+            g_pGameLevel->bReady && !g_pGameLevel->is_removing_objects() && !op22_profile.sample.precache && !dwPrecacheFrame &&
+            !load_screen_renderer.b_registered && g_loading_events.empty() && (!pApp || !pApp->IsLoading()) && !Paused() && !IsMainMenuActive())
+            g_pGameLevel->PrefetchQueuedSpawnVisual();
 
         extern void LogD3D11DebugMessages();
         LogD3D11DebugMessages();

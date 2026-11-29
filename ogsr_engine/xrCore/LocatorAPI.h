@@ -5,6 +5,8 @@
 #pragma once
 
 #include <atomic>
+#include <functional> // OP22 (29.11 gamma): отложенное чтение выбранной записи VFS.
+#include <string> // OP22 (29.11 gamma): путь временного файла сейва.
 
 #pragma warning(push)
 #pragma warning(disable : 4995)
@@ -191,14 +193,24 @@ public:
     IC IReader* r_open(LPCSTR N) { return r_open(nullptr, N); }
     void r_close(IReader*& S);
     void r_close(CStreamReader*& fs);
+    // OP22 (29.11 gamma): снять копию записи в вызывающем потоке. Выполнить до _destroy(), закрыть через IReader::close().
+    std::function<IReader*()> snapshot_reader(LPCSTR full_path);
 
     IWriter* w_open(LPCSTR initial, LPCSTR N);
     IC IWriter* w_open(LPCSTR N) { return w_open(nullptr, N); }
     IWriter* w_open_ex(LPCSTR initial, LPCSTR N);
     IC IWriter* w_open_ex(LPCSTR N) { return w_open_ex(nullptr, N); }
     void w_close(IWriter*& S);
-    // OP22 (28.11 perf): записать сейв целиком и опубликовать его в VFS после замены.
-    bool w_save_atomic(LPCSTR name, const void* header, size_t header_size, const void* data, size_t data_size);
+    // OP22 (29.11 gamma): метаданные закрытого временного файла для атомарной публикации.
+    struct AtomicSaveFile
+    {
+        string256 target{};
+        std::string temp;
+        u32 size{};
+        u32 time_write{};
+    };
+    static bool w_save_temp(AtomicSaveFile& file, LPCSTR name, const void* header, size_t header_size, const void* data, size_t data_size);
+    bool w_publish_save(const AtomicSaveFile& file);
 
     const file* exist(LPCSTR N);
     const file* exist(LPCSTR path, LPCSTR name);

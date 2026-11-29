@@ -320,6 +320,12 @@ void CRender::models_Clear(BOOL b_complete) { Models->ClearPool(b_complete); }
 void CRender::models_savePrefetch() { Models->save_vis_prefetch(); }
 void CRender::models_begin_prefetch1(bool val) { Models->begin_prefetch1(val); }
 
+// OP22 (29.11 gamma): прогреваем мировую модель с обычными параметрами материалов.
+bool CRender::PrefetchSpawnVisual(LPCSTR name)
+{
+    return Models && !shader_option_hud_loading() && shader_option_skinning() == -1 && Models->PrefetchSpawnVisual(name);
+}
+
 ref_shader CRender::getShader(int id)
 {
     return Shaders.at(id);
@@ -450,6 +456,7 @@ CRender::~CRender() { _RELEASE(RTdbgBS); }
 void CRender::Statistics(CGameFont* _F)
 {
     CGameFont& F = *_F;
+    F.OutNext("Static root entries: %zu", stats.op22_static_root_entries); // OP22 (29.11 gamma): входы в корни основного прохода.
     F.OutNext(" **** LT:%2d,LV:%2d **** ", stats.l_total, stats.l_visible);
     stats.l_visible = 0;
     F.OutNext("    S(%2d)   | (%2d)NS   ", stats.l_shadowed, stats.l_unshadowed);

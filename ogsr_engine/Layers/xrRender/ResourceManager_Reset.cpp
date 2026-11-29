@@ -7,6 +7,7 @@
 
 void CResourceManager::reset_begin()
 {
+    WaitForTextureLoads(); // OP22 (29.11 gamma): завершить создание DDS перед сбросом рендера.
     // destroy everything, renderer may use
     RImplementation.reset_begin();
 
@@ -96,6 +97,7 @@ extern string_unordered_map<std::string, ref_shader> g_ShadersCache;
 
 CResourceManager::~CResourceManager()
 {
+    WaitForTextureLoads(); // OP22 (29.11 gamma): задачи завершаются до уничтожения устройства и VFS.
     for (auto& it : g_ShadersCache)
         it.second.destroy();
 

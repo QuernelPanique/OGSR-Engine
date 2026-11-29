@@ -160,6 +160,11 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
     if (m_changing_level)
         return (false);
 
+    // OP22 (29.11 gamma): сейв перехода ждёт предыдущую запись и замеряет свои колбэки.
+    finish_pending_save();
+    Op22SaveTiming timing;
+    CTimer save_timer;
+    save_timer.Start(); // OP22 (29.11 gamma): замер ClientSend перед подготовкой перехода.
     //	prepare_objects_for_save		();
     // we couldn't use prepare_objects_for_save since we need
     // get updates from client
@@ -167,6 +172,7 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
     // then call client net_Save
     // then restore actor server entity
     Level().ClientSend();
+    timing.client_send = save_timer.GetElapsed_ms_total();
 
     m_changing_level = true;
 
@@ -187,7 +193,9 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
     net_packet.r_vec3(graph().actor()->o_Position);
     net_packet.r_vec3(graph().actor()->o_Angle);
 
+    save_timer.Start(); // OP22 (29.11 gamma): отдельно измеряем net_Save в точке перехода.
     Level().ClientSave();
+    timing.net_save = save_timer.GetElapsed_ms_total();
 
     graph().actor()->o_torso.yaw = graph().actor()->o_Angle.y;
     graph().actor()->o_torso.pitch = graph().actor()->o_Angle.x;
@@ -215,7 +223,7 @@ bool CALifeUpdateManager::change_level(NET_Packet& net_packet)
     string256 temp;
     *m_server_command_line = strconcat(sizeof(temp), temp, autoave_name, temp0);
 
-    save(autoave_name);
+    save(autoave_name, true, timing); // OP22 (29.11 gamma): передаём замеры сейва перехода.
 
     graph().actor()->m_tGraphID = safe_graph_vertex_id;
     graph().actor()->m_tNodeID = safe_level_vertex_id;
@@ -272,6 +280,8 @@ void CALifeUpdateManager::new_game(LPCSTR save_name)
 
 void CALifeUpdateManager::load(LPCSTR game_name, bool no_assert, bool new_only)
 {
+    // OP22 (29.11 gamma): завершаем сейв до смены g_last_saved_game и загрузки мира.
+    finish_pending_save();
     g_pGamePersistent->LoadTitle("st_loading_alife_simulator");
 
 #ifdef DEBUG
@@ -303,6 +313,8 @@ void CALifeUpdateManager::reload(LPCSTR section)
 
 bool CALifeUpdateManager::load_game(LPCSTR game_name, bool no_assert)
 {
+    // OP22 (29.11 gamma): перед сетевой проверкой наличия нового слота публикуем его.
+    finish_pending_save();
     {
         string_path temp, file_name;
         strconcat(sizeof(temp), temp, game_name, SAVE_EXTENSION);

@@ -1043,6 +1043,31 @@ CStreamReader* CLocatorAPI::rs_open(LPCSTR path, LPCSTR _fname) { return (r_open
 
 IReader* CLocatorAPI::r_open(LPCSTR path, LPCSTR _fname) { return (r_open_impl<IReader>(path, _fname)); }
 
+// OP22 (29.11 gamma): фоновое чтение DDS без обращения к изменяемому индексу файлов и путей.
+std::function<IReader*()> CLocatorAPI::snapshot_reader(LPCSTR full_path)
+{
+    if (m_Flags.test(flDumpFileActivity))
+        return {};
+
+    string_path name;
+    const file* entry = nullptr;
+    if (!check_for_file(nullptr, full_path, name, entry))
+        return {};
+
+    if (entry->vfs == VFS_STANDARD_FILE)
+    {
+        const xr_string path = entry->real_file_path.empty() ? name : entry->real_file_path.c_str();
+        return [path]() -> IReader* { return xr_new<CVirtualFileReader>(path.c_str()); };
+    }
+
+    // Копия дескриптора хранит неизменяемые параметры архива. Его дескрипторы и пул чтения живут до _destroy().
+    file desc = *entry;
+    desc.name = nullptr; // Имя в индексе может быть удалено при пересканировании.
+    return [source = archives[entry->vfs], desc, path = xr_string(name), gran = dwAllocGranularity]() mutable {
+        return source.read(path.c_str(), desc, gran);
+    };
+}
+
 void CLocatorAPI::r_close(IReader*& fs)
 {
     if (m_Flags.test(flDumpFileActivity))
@@ -1101,17 +1126,18 @@ void CLocatorAPI::w_close(IWriter*& S)
 }
 
 // OP22 (28.11 perf): не трогаем старый сейв до успешной записи и закрытия временного файла.
-bool CLocatorAPI::w_save_atomic(LPCSTR name, const void* header, size_t header_size, const void* data, size_t data_size)
+// OP22 (29.11 gamma): запись временного файла не обращается к индексу VFS.
+bool CLocatorAPI::w_save_temp(AtomicSaveFile& file, LPCSTR name, const void* header, size_t header_size, const void* data, size_t data_size)
 {
-    string256 target;
-    if (xr_strlen(name) >= sizeof(target)) // Register хранит полный путь в string256.
+    if (xr_strlen(name) >= sizeof(file.target)) // Register хранит полный путь в string256.
     {
         Msg("! save failed: path too long '%s'", name);
         return false;
     }
-    strcpy_s(target, name);
-    xr_strlwr(target);
-    const std::string temp = std::string(target) + ".tmp";
+    strcpy_s(file.target, name);
+    xr_strlwr(file.target);
+    file.temp = std::string(file.target) + ".tmp";
+    const auto& temp = file.temp;
     VerifyPath(temp);
 
     FILE* stream = _fsopen(temp.c_str(), "wb", SH_DENYWR);
@@ -1137,14 +1163,22 @@ bool CLocatorAPI::w_save_atomic(LPCSTR name, const void* header, size_t header_s
         DeleteFileA(temp.c_str());
         return false;
     }
-    if (!MoveFileExA(temp.c_str(), target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    file.size = static_cast<u32>(st.st_size);
+    file.time_write = static_cast<u32>(st.st_mtime);
+    return true;
+}
+
+// OP22 (29.11 gamma): замена файла и обновление VFS выполняются вместе на вызывающем потоке игры.
+bool CLocatorAPI::w_publish_save(const AtomicSaveFile& file)
+{
+    if (!MoveFileExA(file.temp.c_str(), file.target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
     {
-        Msg("! save failed: cannot replace '%s' (Win32 error %lu)", target, GetLastError());
-        DeleteFileA(temp.c_str());
+        Msg("! save failed: cannot replace '%s' (Win32 error %lu)", file.target, GetLastError());
+        DeleteFileA(file.temp.c_str());
         return false;
     }
 
-    Register(target, VFS_STANDARD_FILE, 0, st.st_size, st.st_size, static_cast<u32>(st.st_mtime));
+    Register(file.target, VFS_STANDARD_FILE, 0, file.size, file.size, file.time_write);
     return true;
 }
 

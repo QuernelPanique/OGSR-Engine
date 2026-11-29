@@ -202,6 +202,10 @@ int g_op22_frame9_cache = 1; // OP22 (28.11 perf): сохраняем раскл
 
 void op22_register_console()
 {
+    // OP22 (29.11 gamma): фоновое сжатие и запись ручного и быстрого сейвов, 0 — прежний режим.
+    extern int g_op22_save_async;
+    add(xr_new<CCC_Integer>("op22_save_async", &g_op22_save_async, 0, 1));
+
     // OP22 (28.11 perf): 0 отключает соответствующий быстрый путь.
     add(xr_new<CCC_Integer>("op22_lua_pcall_cache", &luabind::op22_lua_pcall_cache, 0, 1));
     add(xr_new<CCC_Integer>("op22_lua_functor_lookup", &g_op22_lua_functor_lookup, 0, 1));

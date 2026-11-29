@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic> // OP22 (29.11 gamma): переключатель читают рабочие потоки рендера.
+
 // Common
 extern ECORE_API u32 r2_SmapCascade0Size, /*r2_SmapCascade1Size,*/ r2_SmapCascade2Size, r2_SmapLightsSize, r2_SmapRainSize;
 
@@ -11,7 +13,7 @@ bool R_dlss_is_preset_available(u32 preset);
 void R_dlss_refresh_available_presets();
 // OP22 (29.11 p1): переносим значения из консоли в текущие настройки рендера.
 bool R_has_pending_aa_options();
-bool R_commit_pending_aa_options();
+bool R_commit_pending_aa_options(bool applyLdrInput = true); // OP22 (29.11 gamma): штатный сброс применяет также LDR-вход.
 extern char ps_r_dlss_dll_version[64];
 extern ECORE_API u32 ps_r_fsr3_quality;
 extern float ps_r_dlss_3dss_scale_factor;
@@ -173,6 +175,7 @@ extern Fvector4 ps_ssfx_ssr_1, ps_ssfx_ssr_2;
 // OP22 (SSS 23): AO/IL отдельными проходами
 extern Fvector4 ps_ssfx_ao, ps_ssfx_ao_setup1, ps_ssfx_il, ps_ssfx_il_setup1;
 extern int ps_ssfx_ao_quality, ps_ssfx_il_quality, ps_op22_ssfx_ao_pass, ps_op22_ssfx_il_pass, ps_op22_ssr_always;
+extern int ps_op22_ssr_direct; // OP22 (29.11 gamma): сведение SSR в основной цвет.
 extern int ps_op22_ssfx_safe_switches; // OP22 (28.11 perf): синхронное применение переключателей SSS.
 // OP22 (SSS 23): вода
 extern Fvector4 ps_ssfx_water, ps_ssfx_water_setup1, ps_ssfx_water_setup2;
@@ -190,9 +193,13 @@ extern int ps_op22_terrain_height;
 extern int ps_op22_ssfx_sss_ext; // OP22 (SSS 23): экранные тени от ламп
 // OP22 (28.11 perf): переключатели ожидания кадра, сэмплеров, частиц, FSR3 и копии глубины.
 extern int ps_op22_present_wait_early, ps_op22_upscale_mipbias, ps_op22_particles_opt, ps_op22_fsr3_reactive, ps_op22_skip_unused_dof_copy;
+extern std::atomic<bool> ps_op22_particle_interp; // OP22 (29.11 gamma): визуальное сглаживание частиц.
 // OP22 (28.11 perf): переключатели новых путей рендера.
 extern int ps_op22_rt_pingpong, ps_op22_scope2d_branch, ps_op22_3dss_lazy_fsr, ps_op22_aa_history_reset;
+extern int ps_op22_aa_ldr_input, ps_op22_cas_direct, ps_op22_scope_depth_lazy; // OP22 (29.11 gamma): LDR-вход, прямой CAS, копия глубины линзы.
 extern int ps_op22_gpu_stats; // OP22: время фаз кадра на видеокарте в лог // OP22: высоты деталей земли из _bump#.a для параллакса
+extern int ps_op22_tex_async; // OP22 (29.11 gamma): очередь загрузки новых DDS во время игры.
+extern int ps_op22_static_multifrustum, ps_op22_lamp_static_cache; // OP22 (29.11 gamma): переключатели сборки статики.
 
 extern ECORE_API float ps_r__opt_dist;
 

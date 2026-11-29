@@ -3,6 +3,7 @@
 #include "../../xrcdb/ispatial.h"
 
 #include "light_package.h"
+#include "r__dsgraph_structure.h" // OP22 (29.11 gamma): тип сохраняемого списка статики.
 #include "light_smapvis.h"
 
 #define MIN_VIRTUAL_SIZE 0.01f
@@ -16,6 +17,24 @@ private:
     vis_data hom{};    
 
     light* omnipart[6]{};
+
+    // OP22 (29.11 gamma): список кандидатов принадлежит лампе, независимо от контекста записи теней.
+    struct
+    {
+        Fmatrix combine{};
+        Fvector position{};
+        float max_render_distance{};
+        u32 level_generation{};
+        IRender_Sector::sector_id_t sector_id{};
+        u32 stable_frames{};
+        std::optional<StaticTraversalPlan> plan;
+
+        void invalidate()
+        {
+            stable_frames = 0;
+            plan.reset();
+        }
+    } lamp_static_cache;
 
 public:
     // OP22 (SSS 23): экранные тени от ламп (phase_ssfx_sss_ext) - слот 0..7 или -1; у части всенаправленного - владелец
@@ -168,6 +187,8 @@ public:
 
     void xform_calc();
     void optimize_smap_size();
+    // OP22 (29.11 gamma): после прогрева возвращает список для build_subspace.
+    std::optional<StaticTraversalPlan>* prepare_lamp_static_plan(u32 level_generation, float max_render_distance);
     void export_to(light_Package& dest);
 
     void vis_prepare(CBackend& cmd_list, float safe_area);

@@ -263,6 +263,9 @@ public:
     virtual void CaptureMainRTTexture() = 0;
     virtual void DrawMainRTTexture(float width, float height) = 0;
     virtual void DrawRTTextures() = 0;
+
+    // OP22 (29.11 gamma): прогреть одну холодную модель мира вне фоновых задач.
+    virtual bool PrefetchSpawnVisual(LPCSTR name) = 0;
 };
 
 class ITexture

@@ -59,14 +59,9 @@ public:
     // OP22 (28.11 perf): обмен уже созданными представлениями двух цветовых RT одинаковой формы.
     void swap_render_target_surface(CTexture& other);
 
-    virtual u32 get_Width()
-    {
-        return desc_Width;
-    }
-    virtual u32 get_Height()
-    {
-        return desc_Height;
-    }
+    // OP22 (29.11 gamma): размеры также запрашиваются до первого рисования, например в UI.
+    virtual u32 get_Width();
+    virtual u32 get_Height();
 
     void video_Sync(u32 _time) { m_play_time = _time; }
     void video_Play(BOOL looped, u32 _time = 0xFFFFFFFF);
@@ -74,15 +69,26 @@ public:
     void video_Stop();
     BOOL video_IsPlaying();
 
-    ID3DShaderResourceView* get_SRView() const { return m_pSRView; }
+    // OP22 (29.11 gamma): SRV ждёт готовности DDS, статистика VRAM считывает только готовый результат.
+    ID3DShaderResourceView* get_SRView() const;
+    u32 GetMemoryUsage() const;
 
 private:
+    // OP22 (29.11 gamma): задача владеет только результатом DDS и не изменяет поля CTexture.
+    friend class CResourceManager;
+    struct AsyncDDS;
+    std::shared_ptr<AsyncDDS> m_op22_async_dds;
+    bool TryQueueDDS();
+    const AsyncDDS& WaitForDDS() const;
+    void ClearAsyncDDS();
 
-    void Apply(CBackend& cmd_list, u32 dwStage) const;
+    void Apply(CBackend& cmd_list, u32 dwStage, ID3DShaderResourceView* view) const;
+    void Apply(CBackend& cmd_list, u32 dwStage) const { Apply(cmd_list, dwStage, m_pSRView); }
 
     void UnloadImpl();
     
     void apply_load(CBackend& cmd_list, u32 stage);
+    void apply_async_dds(CBackend& cmd_list, u32 stage); // OP22 (29.11 gamma): ожидание только для текстур из очереди.
     void apply_theora(CBackend& cmd_list, u32 stage);
     void apply_avi(CBackend& cmd_list, u32 stage);
     void apply_seq(CBackend& cmd_list, u32 stage);

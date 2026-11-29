@@ -1,10 +1,18 @@
 #include "stdafx.h"
 #include "fs_registrator.h"
 #include "LocatorApi.h"
+#include "alife_storage_manager.h" // OP22 (29.11 gamma): доступ Lua к готовым файлам сейвов.
 
 using namespace luabind;
 
 LPCSTR get_file_age_str(CLocatorAPI* fs, LPCSTR nm);
+
+// OP22 (29.11 gamma): меню ОП читает список и удаляет сейвы через псевдоним каталога.
+static void finish_save_directory(LPCSTR path)
+{
+    if (path && !xr_strcmp(path, "$game_saves$"))
+        CALifeStorageManager::finish_pending_save();
+}
 
 LPCSTR update_path_script(CLocatorAPI* fs, LPCSTR initial, LPCSTR src)
 {
@@ -100,6 +108,8 @@ public:
 
 FS_file_list_ex::FS_file_list_ex(LPCSTR path, u32 flags, LPCSTR mask)
 {
+    // OP22 (29.11 gamma): не сканируем временный файл незаконченного сейва.
+    finish_save_directory(path);
     FS_Path* P = FS.get_path(path);
     P->m_Flags.set(FS_Path::flNeedRescan, TRUE);
     FS.m_Flags.set(CLocatorAPI::flNeedCheck, TRUE);
@@ -141,9 +151,30 @@ void w_close_script(CLocatorAPI* fs, IWriter* S) { fs->w_close(S); }
 
 FS_file_list_ex file_list_open_ex(CLocatorAPI* fs, LPCSTR path, u32 flags, LPCSTR mask) { return FS_file_list_ex(path, flags, mask); }
 
-FS_file_list file_list_open_script(CLocatorAPI* fs, LPCSTR initial, u32 flags) { return FS_file_list(fs->file_list_open(initial, flags)); }
+// OP22 (29.11 gamma): список, проверки и удаление Lua видят завершённый сейв.
+FS_file_list file_list_open_script(CLocatorAPI* fs, LPCSTR initial, u32 flags)
+{
+    finish_save_directory(initial);
+    return FS_file_list(fs->file_list_open(initial, flags));
+}
 
-FS_file_list file_list_open_script_2(CLocatorAPI* fs, LPCSTR initial, LPCSTR folder, u32 flags) { return FS_file_list(fs->file_list_open(initial, folder, flags)); }
+FS_file_list file_list_open_script_2(CLocatorAPI* fs, LPCSTR initial, LPCSTR folder, u32 flags)
+{
+    finish_save_directory(initial);
+    return FS_file_list(fs->file_list_open(initial, folder, flags));
+}
+
+static const CLocatorAPI::file* save_aware_exist(CLocatorAPI* fs, LPCSTR path, LPCSTR name)
+{
+    finish_save_directory(path);
+    return fs->exist(path, name);
+}
+
+static void save_aware_delete(CLocatorAPI* fs, LPCSTR path, LPCSTR name)
+{
+    finish_save_directory(path);
+    fs->file_delete(path, name);
+}
 
 LPCSTR get_file_age_str(CLocatorAPI* fs, LPCSTR nm)
 {
@@ -304,7 +335,7 @@ void fs_registrator::script_register(lua_State* L)
                   .def("get_path", &CLocatorAPI::get_path)
                   .def("append_path", &CLocatorAPI::append_path)
 
-                  .def("file_delete", (void(CLocatorAPI::*)(LPCSTR, LPCSTR))(&CLocatorAPI::file_delete))
+                  .def("file_delete", &save_aware_delete) // OP22 (29.11 gamma): ждём запись перед удалением.
                   .def("file_delete", (void(CLocatorAPI::*)(LPCSTR))(&CLocatorAPI::file_delete))
 
                   //.def("dir_delete", &dir_delete_script)
@@ -315,7 +346,7 @@ void fs_registrator::script_register(lua_State* L)
                   .def("file_copy", &CLocatorAPI::file_copy)
 
                   .def("exist", (const CLocatorAPI::file* (CLocatorAPI::*)(LPCSTR))(&CLocatorAPI::exist))
-                  .def("exist", (const CLocatorAPI::file* (CLocatorAPI::*)(LPCSTR, LPCSTR))(&CLocatorAPI::exist))
+                  .def("exist", &save_aware_exist) // OP22 (29.11 gamma): ждём запись перед поиском слота.
 
                   .def("get_file_age", &CLocatorAPI::get_file_age)
                   .def("get_file_age_str", &get_file_age_str)

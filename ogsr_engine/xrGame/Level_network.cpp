@@ -14,6 +14,7 @@
 #include "client_spawn_manager.h"
 #include "seniority_hierarchy_holder.h"
 #include "script_vars_storage.h"
+#include "alife_storage_manager.h" // OP22 (29.11 gamma): барьер записи перед отключением.
 #include "LevelDebugScript.h"
 #include "xrServer_Objects.h" // OP22: CSE_Abstract::s_name в ClientSend
 
@@ -129,6 +130,8 @@ extern void show_animation_stats();
 
 void CLevel::net_Stop()
 {
+    // OP22 (29.11 gamma): ждём запись до удаления объектов и сервера.
+    CALifeStorageManager::finish_pending_save();
     Msg("- Disconnect");
     bReady = false;
     m_bGameConfigStarted = FALSE;

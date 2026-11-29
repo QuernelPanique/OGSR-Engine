@@ -35,7 +35,7 @@ public:
     virtual void StopEffect(int effect_id, int alist_id, BOOL deffered = TRUE);
 
     // update&render
-    virtual void Update(int effect_id, int alist_id, float dt);
+    void Update(int effect_id, int alist_id, float dt, bool capture_sprites) override; // OP22 (29.11 gamma): снимок до действий шага.
     virtual void Render(int effect_id);
     virtual void Transform(int alist_id, const Fmatrix& m, const Fvector& velocity);
 
@@ -49,5 +49,8 @@ public:
     // action
     virtual ParticleAction* CreateAction(PActionEnum action_id);
     virtual u32 LoadActions(int alist_id, IReader& R, bool copFormat);
+
+    // OP22 (29.11 gamma): выдаём снимок без копирования.
+    std::span<const ParticleSpriteState> GetPreviousSprites(int effect_id) override;
 };
 }; // namespace PAPI

@@ -8,6 +8,7 @@
 #include "tss.h"
 #include "blenders/blender.h"
 #include "blenders/blender_recorder.h"
+#include <system_error> // OP22 (29.11 gamma): откат к обычной загрузке при ошибке запуска потока.
 
 namespace
 {
@@ -247,6 +248,39 @@ void CResourceManager::Delete(const Shader* S)
     Msg("! ERROR: Failed to find complete shader");
 }
 
+// OP22 (29.11 gamma): отделяем DDS от общего пула, задачи которого могут ожидать текстуру.
+std::future<void> CResourceManager::QueueTextureLoad(std::function<void()> job)
+{
+    if (!m_op22_texture_loader)
+    {
+        try
+        {
+            auto loader = std::make_unique<task_thread_pool::task_thread_pool>("OP22 DDS", 1);
+            loader->init();
+            m_op22_texture_loader = std::move(loader);
+        }
+        catch (const std::system_error& err)
+        {
+            Msg("! OP22 DDS: %s", err.what());
+            return {}; // Штатная загрузка, если ОС не создала рабочий поток.
+        }
+    }
+    return m_op22_texture_loader->submit(std::move(job));
+}
+
+void CResourceManager::WaitForTextureLoads()
+{
+    if (m_op22_texture_loader)
+        m_op22_texture_loader->wait_for_tasks();
+}
+
+void CResourceManager::DeferredLoad(BOOL E)
+{
+    if (E)
+        WaitForTextureLoads(); // Не переносим очередь игры в пакет загрузки следующего уровня.
+    bDeferredLoad = E;
+}
+
 void CResourceManager::DeferredUpload()
 {
     if (!Device.b_is_Ready)
@@ -301,7 +335,7 @@ void CResourceManager::_GetMemoryUsage(u32& m_base, u32& c_base, u32& m_lmaps, u
     const map_Texture::iterator E = m_textures.end();
     for (; I != E; ++I)
     {
-        const u32 m = I->second->flags.memUsage;
+        const u32 m = I->second->GetMemoryUsage(); // OP22 (29.11 gamma): учитываем уже готовые DDS из очереди.
         if (strstr(I->first, "lmap"))
         {
             c_lmaps++;
@@ -324,7 +358,7 @@ void CResourceManager::_DumpMemoryUsage()
         const map_Texture::iterator E = m_textures.end();
         for (; I != E; ++I)
         {
-            u32 m = I->second->flags.memUsage;
+            u32 m = I->second->GetMemoryUsage(); // OP22 (29.11 gamma): учитываем уже готовые DDS из очереди.
             shared_str n = I->second->cName;
             mtex.insert(mk_pair(m, mk_pair(I->second->ref_count.load(), n)));
         }

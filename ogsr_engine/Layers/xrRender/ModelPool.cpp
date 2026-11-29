@@ -3,6 +3,7 @@
 #include "ModelPool.h"
 #include "../../xr_3da/IGame_Persistent.h"
 #include "../../xr_3da/fmesh.h"
+#include "../../xr_3da/op22_frame_profile.h" // OP22 (29.11 gamma): замер прогрева модели.
 #include "fhierrarhyvisual.h"
 #include "SkeletonAnimated.h"
 #include "fvisual.h"
@@ -505,6 +506,38 @@ void CModelPool::Discard(dxRender_Visual*& V, BOOL b_complete)
 
     xr_delete(V);
     V = nullptr;
+}
+
+// OP22 (29.11 gamma): прогрев модели с её материалами по образцу xray-monolith (themrdemonized).
+// Вызывается на главном потоке после завершения игровой и рендерной работы кадра.
+bool CModelPool::PrefetchSpawnVisual(LPCSTR name)
+{
+    VERIFY(!g_bRendering);
+
+    string_path low_name, file;
+    if (!name || !*name || xr_strlen(name) >= sizeof(low_name))
+        return false;
+
+    fix_name(name, low_name);
+    if (!*low_name || Instance_Find(low_name))
+        return false;
+
+    const char* extension = strext(low_name) ? "" : ".ogf";
+    if (xr_strlen(low_name) + xr_strlen(extension) >= sizeof(file))
+        return false;
+
+    strconcat(sizeof(file), file, low_name, extension);
+    if (!FS.exist(fsgame::level, file) && !FS.exist(fsgame::game_meshes, file))
+        return false;
+
+    const Op22HitchTimer timer(Op22HitchStage::spawn_prefetch);
+    // OP22 (29.11 gamma): запись в историю загрузки появится при штатном использовании модели.
+    const bool was_prefetching = now_prefetch2;
+    now_prefetch2 = true;
+    dxRender_Visual* visual = Create(name);
+    now_prefetch2 = was_prefetching;
+    Delete(visual, FALSE);
+    return true;
 }
 
 void CModelPool::Prefetch()

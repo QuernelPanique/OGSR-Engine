@@ -212,6 +212,7 @@ private:
     ref_shader s_lut;
     ref_shader s_taa;
     ref_shader s_cas;
+    ref_selement s_cas_direct; // OP22 (29.11 gamma): тот же CAS с входом из RT апскейлера.
     ref_shader s_temporal_resolve;
 
     ref_shader s_rain_drops;
@@ -367,7 +368,7 @@ public:
     void SetTemporalRenderSize(u32 renderWidth, u32 renderHeight, u32 displayWidth, u32 displayHeight);
     void ConfigureTemporalRenderSize();
     // OP22 (29.11 p1): true, если сцена требует RT с другими размерами.
-    bool ApplyAAOptions();
+    bool ApplyAAOptions(bool ldrInputChanged); // OP22 (29.11 gamma): формат входа может измениться при тех же размерах.
     void BeginTemporalUpscaleInput() { m_temporalUpscaleInput = true; }
     void EndTemporalUpscaleInput() { m_temporalUpscaleInput = false; }
     void ResetTemporalHistory();
@@ -404,7 +405,7 @@ private:
     ref_rt rt_smaa_edgetex;
     ref_rt rt_smaa_blendtex;
 
-    bool PhaseAA(CBackend& cmd_list, ID3D11Resource* reactiveMask); // OP22 (28.11 perf): передаём маску этого прохода.
+    bool PhaseAA(CBackend& cmd_list, ID3D11Resource* reactiveMask, bool needScope); // OP22 (29.11 gamma): 3D-линза сохраняет прежний путь CAS.
     bool Phase3DSSUpscale(bool needScope); // OP22 (28.11 perf): учитываем вход в прицел и снижение масштаба.
 
     void ProcessSMAA(CBackend& cmd_list);
@@ -414,15 +415,17 @@ private:
     bool ProcessDLSS();
     void DestroyDLSS();
 
-    void InitFSR();
+    void InitFSR(bool ldrInputChanged = false); // OP22 (29.11 gamma): пересоздаём контексты при смене формата входа.
     bool ProcessFSR(ID3D11Resource* reactiveMask = nullptr); // OP22 (28.11 perf): необязательная маска сцены.
     bool ProcessFSR_3DSS(const bool need_reset);
     void DestroyFSR();
 
     bool reset_3dss_rendertarget(const bool need_reset = false);
 
-    void ProcessCAS(CBackend& cmd_list);
-    void BeginPostprocess(CBackend& cmd_list, bool temporalOutput);
+    // OP22 (29.11 gamma): готовим прямой CAS и пропускаем копирование только в этом режиме.
+    void InitDirectCAS();
+    void ProcessCAS(CBackend& cmd_list, bool directCAS);
+    void BeginPostprocess(CBackend& cmd_list, bool temporalOutput, bool directCAS = false);
 
     void PhaseSSSS(CBackend& cmd_list);
 

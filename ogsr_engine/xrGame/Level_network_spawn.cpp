@@ -10,10 +10,12 @@
 #include "..\xr_3da\xr_object.h"
 #include "..\xr_3da\IGame_Persistent.h"
 #include "../xr_3da/op22_frame_profile.h"
+#include "../xr_3da/Render.h" // OP22 (29.11 gamma): интерфейс прогрева мировой модели.
 
 // OP22 (28.11 perf): проверяем ожидающего родителя по ID, сохраняя FIFO очереди.
 #include <atomic>
 extern std::atomic<bool> g_op22_spawn_parent_index;
+extern std::atomic<bool> g_op22_spawn_prefetch; // OP22 (29.11 gamma): замеры фаз спавна при включённом прогреве.
 
 bool CLevel::has_pending_spawn(u32 id)
 {
@@ -149,11 +151,23 @@ void CLevel::g_sv_Spawn(CSE_Abstract* E)
 
     // Client spawn
     //	T.Start		();
-    CObject* O = Objects.Create(*E->s_name);
+    // OP22 (29.11 gamma): отдельно замеряем создание с Load и вызов net_Spawn.
+    const bool profile_spawn = g_op22_spawn_prefetch.load(std::memory_order_relaxed);
+    CObject* O;
+    {
+        const Op22HitchTimer timer(Op22HitchStage::spawn_create, profile_spawn);
+        O = Objects.Create(*E->s_name);
+    }
     // Msg				("--spawn--CREATE: %f ms",1000.f*T.GetAsync());
 
     //	T.Start		();
-    if (0 == O || (!O->net_Spawn(E)))
+    BOOL spawned = FALSE;
+    if (O)
+    {
+        const Op22HitchTimer timer(Op22HitchStage::spawn_net, profile_spawn);
+        spawned = O->net_Spawn(E);
+    }
+    if (!spawned)
     {
         O->setDestroy(TRUE);
         O->net_Destroy();
@@ -232,6 +246,42 @@ CSE_Abstract* CLevel::spawn_item(LPCSTR section, const Fvector& position, u32 le
         return (abstract);
 }
 
+
+// OP22 (29.11 gamma): берём до одной холодной модели из начала оставшейся очереди.
+// Спавн читает те же записи позже, в своём штатном порядке.
+void CLevel::PrefetchQueuedSpawnVisual()
+{
+    unsigned remaining = 16;
+    for (const CSE_Abstract* entity : game_spawn_queue)
+    {
+        if (remaining == 0)
+            break;
+        --remaining;
+
+        const char* section = entity->s_name.c_str();
+        if (pSettings->line_exist(section, "visual"))
+        {
+            const char* configured = pSettings->r_string(section, "visual");
+            string_path name;
+            if (configured && xr_strlen(configured) < sizeof(name))
+            {
+                // OP22 (29.11 gamma): используем то же имя, которое CObject::Load передаст рендеру.
+                xr_strcpy(name, configured);
+                if (auto* extension = strext(name))
+                    *extension = 0;
+                if (Render->PrefetchSpawnVisual(name))
+                    return;
+            }
+
+            if (READ_IF_EXISTS(pSettings, r_bool, section, "keep_visual", false))
+                continue;
+        }
+
+        const auto* visual = smart_cast<const CSE_Visual*>(entity);
+        if (visual && Render->PrefetchSpawnVisual(visual->get_visual()))
+            return;
+    }
+}
 
 void CLevel::ProcessGameSpawns()
 {

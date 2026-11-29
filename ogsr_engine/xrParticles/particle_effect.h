@@ -14,6 +14,9 @@ struct ParticleEffect
     void* owner;
     u32 param;
 
+    // OP22 (29.11 gamma): снимок по индексам эффекта. У новых частиц после снимка истории ещё нет.
+    xr_vector<ParticleSpriteState> previous_sprites;
+
 public:
     ParticleEffect(int mp)
     {
@@ -38,6 +41,10 @@ public:
             // May have to kill particles.
             if (p_count > max_particles)
                 p_count = max_particles;
+
+            // OP22 (29.11 gamma): после сокращения хвост истории больше не соответствует частицам.
+            if (previous_sprites.size() > p_count)
+                previous_sprites.resize(p_count);
 
             return max_count;
         }
@@ -68,6 +75,19 @@ public:
         if (d_cb)
             d_cb(owner, param, m, i);
         m = particles[--p_count]; // не менять правило удаления !!! (dependence ParticleGroup)
+        // OP22 (29.11 gamma): переносим снимок последней частицы вместе с ней.
+        if (static_cast<u32>(i) < previous_sprites.size())
+        {
+            if (p_count < previous_sprites.size())
+            {
+                previous_sprites[i] = previous_sprites.back();
+                previous_sprites.pop_back();
+            }
+            else
+            {
+                previous_sprites[i].valid = false;
+            }
+        }
         // Msg( "pDel() : %u" , p_count );
     }
 

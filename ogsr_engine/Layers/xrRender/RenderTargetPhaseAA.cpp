@@ -345,9 +345,9 @@ public:
         // того, чтобы иметь векторы движения для каждого пикселя, они могут быть рассчитаны для блоков пикселей (например, 4x4 или 8x8 пикселей).
         flags |= NVSDK_NGX_DLSS_Feature_Flags_MVLowRes;
 
-        // Указывает, что сцена рендерится в HDR (High Dynamic Range). Это позволяет DLSS корректно работать с HDR-контентом, учитывая более широкий диапазон яркости и
-        // контрастности. https://learn.microsoft.com/ru-ru/windows/win32/direct3darticles/high-dynamic-range
-        flags |= NVSDK_NGX_DLSS_Feature_Flags_IsHDR;
+        // OP22 (29.11 gamma): после тонмаппинга можно передать DLSS текущий цвет как LDR.
+        if (!ps_op22_aa_ldr_input)
+            flags |= NVSDK_NGX_DLSS_Feature_Flags_IsHDR;
 
         // Указывает на необходимость применения пост-обработки резкости к изображению после работы DLSS. Это улучшает четкость изображения, делая его визуально более
         // привлекательным. Использование флага NVSDK_NGX_DLSS_Feature_Flags_DoSharpening при инициализации и обновлении параметров DLSS является обязательным для активации функции
@@ -616,7 +616,7 @@ bool CRenderTarget::ProcessDLSS()
     return true;
 }
 
-void CRenderTarget::BeginPostprocess(CBackend& cmd_list, const bool temporalOutput)
+void CRenderTarget::BeginPostprocess(CBackend& cmd_list, const bool temporalOutput, const bool directCAS)
 {
     // The last scene target is physically render-sized. Switch both the cached
     // target dimensions and the D3D viewport before any display-sized pass.
@@ -625,7 +625,9 @@ void CRenderTarget::BeginPostprocess(CBackend& cmd_list, const bool temporalOutp
 
     if (temporalOutput)
     {
-        HW.get_context(cmd_list.context_id)->CopyResource(rt_Postprocess_0->pSurface, rt_Generic_combine->pSurface);
+        // OP22 (29.11 gamma): прямой CAS сам запишет кадр в postprocess0.
+        if (!directCAS)
+            HW.get_context(cmd_list.context_id)->CopyResource(rt_Postprocess_0->pSurface, rt_Generic_combine->pSurface);
     }
     else if (GetRenderWidth() == GetDisplayWidth() && GetRenderHeight() == GetDisplayHeight())
     {
@@ -641,7 +643,7 @@ void CRenderTarget::BeginPostprocess(CBackend& cmd_list, const bool temporalOutp
 
 //*****************************************************************************************************
 
-void CRenderTarget::ProcessCAS(CBackend& cmd_list)
+void CRenderTarget::ProcessCAS(CBackend& cmd_list, const bool directCAS)
 {
     if (fis_zero(ps_r_cas))
         return;
@@ -649,8 +651,11 @@ void CRenderTarget::ProcessCAS(CBackend& cmd_list)
     PIX_EVENT(CAS);
 
     const Fvector4 params{std::max(ps_r_cas, 0.01f), 0.f, 0.f, 0.f};
-    RenderScreenTriangle(cmd_list, rt_Generic_combine, s_cas->E[0], [&]() { cmd_list.set_c("f_cas_intensity", params); });
-    HW.get_context(cmd_list.context_id)->CopyResource(rt_Postprocess_0->pSurface, rt_Generic_combine->pSurface);
+    // OP22 (29.11 gamma): при прямой записи CAS уже оставил результат в нужном RT.
+    RenderScreenTriangle(cmd_list, directCAS ? rt_Postprocess_0 : rt_Generic_combine, directCAS ? s_cas_direct : s_cas->E[0],
+        [&]() { cmd_list.set_c("f_cas_intensity", params); });
+    if (!directCAS)
+        HW.get_context(cmd_list.context_id)->CopyResource(rt_Postprocess_0->pSurface, rt_Generic_combine->pSurface);
 }
 
 //*****************************************************************************************************
@@ -764,7 +769,9 @@ public:
         m_UpscalercontextDesc.backendInterface = fsrInterface;
         m_UpscalercontextDesc.maxRenderSize = maxRenderSize;
         m_UpscalercontextDesc.maxUpscaleSize = displaySize;
-        m_UpscalercontextDesc.flags = FFX_FSR3UPSCALER_ENABLE_HIGH_DYNAMIC_RANGE;
+        // OP22 (29.11 gamma): цвет после тонмаппинга можно передать FSR3 как LDR, включая апскейл линзы.
+        if (!ps_op22_aa_ldr_input)
+            m_UpscalercontextDesc.flags = FFX_FSR3UPSCALER_ENABLE_HIGH_DYNAMIC_RANGE;
 
         errorCode = ffxFsr3UpscalerContextCreate(&m_UpscalerContext, &m_UpscalercontextDesc);
         if (errorCode != FFX_OK)
@@ -888,7 +895,7 @@ public:
 } Fsr3Wrapper , Fsr3WrapperScope;
 
 // OP22 (29.11 p1): меняем RT только при других физических размерах сцены.
-bool CRenderTarget::ApplyAAOptions()
+bool CRenderTarget::ApplyAAOptions(const bool ldrInputChanged)
 {
     const u32 displayWidth = GetDisplayWidth(), displayHeight = GetDisplayHeight();
     u32 renderWidth{}, renderHeight{};
@@ -898,11 +905,24 @@ bool CRenderTarget::ApplyAAOptions()
             std::clamp(renderHeight, 1u, displayHeight) == GetRenderHeight();
     };
 
+    // OP22 (29.11 gamma): при прежних размерах пересоздаём контексты на границе кадра.
+    if (sizeMatches() && ldrInputChanged)
+        NGXWrapper.DestroyFeature();
+
     if (sizeMatches() && ps_r_pp_aa_mode == DLSS &&
         (!NGXWrapper.IsCreated() || NGXWrapper.requestedQuality != static_cast<u32>(GetRequestedDlssQuality())))
     {
         InitDLSS();
         if (ps_r_pp_aa_mode == FSR3)
+            reportSize = ResolveTemporalRenderSize(displayWidth, displayHeight, renderWidth, renderHeight);
+    }
+
+    if (sizeMatches() && ldrInputChanged)
+    {
+        const u32 mode = ps_r_pp_aa_mode;
+        InitFSR(true);
+        ResetTemporalHistory();
+        if (mode != ps_r_pp_aa_mode)
             reportSize = ResolveTemporalRenderSize(displayWidth, displayHeight, renderWidth, renderHeight);
     }
 
@@ -954,10 +974,14 @@ bool CRenderTarget::reset_3dss_rendertarget(const bool need_reset)
     return sizeChanged;
 }
 
-void CRenderTarget::InitFSR()
+void CRenderTarget::InitFSR(const bool ldrInputChanged)
 {
     Fsr3Wrapper.Destroy();
     Fsr3WrapperScope.Destroy();
+
+    // OP22 (29.11 gamma): ленивый контекст линзы будет создан при первом использовании, даже при прежнем размере.
+    if (ldrInputChanged)
+        Fsr3WrapperScope.saved_w = 0;
 
     const FfxDimensions2D renderSize{GetRenderWidth(), GetRenderHeight()};
     const FfxDimensions2D displaySize{GetDisplayWidth(), GetDisplayHeight()};
@@ -973,7 +997,9 @@ void CRenderTarget::InitFSR()
         reset_3dss_rendertarget();
 
         const FfxDimensions2D ScopeSize{rt_Generic_combine_scope->dwWidth, rt_Generic_combine_scope->dwHeight};
-        R_ASSERT(Fsr3WrapperScope.Create(renderSize, ScopeSize, rt_Generic_combine_scope, FSR3_QUALITY_NATIVE_AA));
+        // OP22 (29.11 gamma): при отказе нового контекста линза может использовать обычный цвет.
+        const bool scopeCreated = Fsr3WrapperScope.Create(renderSize, ScopeSize, rt_Generic_combine_scope, FSR3_QUALITY_NATIVE_AA);
+        R_ASSERT(scopeCreated || ldrInputChanged || ps_op22_aa_ldr_input);
     }
 }
 
@@ -1055,8 +1081,8 @@ bool CRenderTarget::ProcessFSR_3DSS(const bool need_reset)
         }
     }
 
-    // OP22 (28.11 perf): если создание не удалось, используем обычную линзу до следующего изменения масштаба.
-    if (ps_op22_3dss_lazy_fsr && !Fsr3WrapperScope.IsCreated())
+    // OP22 (29.11 gamma): при отказе LDR-контекста используем обычную линзу до следующего пересоздания.
+    if ((ps_op22_3dss_lazy_fsr || ps_op22_aa_ldr_input) && !Fsr3WrapperScope.IsCreated())
         return false;
 
     if (!Fsr3WrapperScope.Draw())
@@ -1069,7 +1095,7 @@ bool CRenderTarget::ProcessFSR_3DSS(const bool need_reset)
 }
 //*****************************************************************************************************
 
-bool CRenderTarget::PhaseAA(CBackend& cmd_list, ID3D11Resource* reactiveMask)
+bool CRenderTarget::PhaseAA(CBackend& cmd_list, ID3D11Resource* reactiveMask, const bool needScope)
 {
     bool temporalOutput = false;
 
@@ -1102,10 +1128,12 @@ bool CRenderTarget::PhaseAA(CBackend& cmd_list, ID3D11Resource* reactiveMask)
 
     EndTemporalUpscaleInput();
     RImplementation.rmNormal(cmd_list);
-    BeginPostprocess(cmd_list, temporalOutput);
+    // OP22 (29.11 gamma): без линзы можно заменить обе копии цвета одним проходом CAS.
+    const bool directCAS = ps_op22_cas_direct && temporalOutput && !needScope && s_cas_direct && !fis_zero(ps_r_cas);
+    BeginPostprocess(cmd_list, temporalOutput, directCAS);
 
     if (ps_r_pp_aa_mode != SMAA)
-        ProcessCAS(cmd_list);
+        ProcessCAS(cmd_list, directCAS);
 
     return temporalOutput;
 }

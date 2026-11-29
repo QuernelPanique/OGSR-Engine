@@ -7,6 +7,10 @@
 #include "r__sector.h"
 #include "SectorPortalStructure.h"
 
+#include <optional>
+
+struct vis_data;
+
 //////////////////////////////////////////////////////////////////////////
 // feedback	for receiving visuals										//
 //////////////////////////////////////////////////////////////////////////
@@ -15,6 +19,19 @@ class R_feedback
 public:
     virtual void feedback_callback(dxRender_Visual* V) = 0;
 };
+
+// OP22 (29.11 gamma): результат геометрического спуска, проверки и вставка остаются на текущий кадр.
+struct StaticTraversalEntry
+{
+    enum class Action : u8 { AddLeafs, VisitHierarchy, TestHOM };
+
+    dxRender_Visual* visual;
+    size_t subtree_end;
+    Action action;
+    bool check_rz;
+};
+
+using StaticTraversalPlan = xr_vector<StaticTraversalEntry>;
 
 //////////////////////////////////////////////////////////////////////////
 // common part of interface implementation for all D3D renderers		//
@@ -77,6 +94,13 @@ public:
     u32 context_id{CHW::INVALID_CONTEXT_ID};
 
     u32 counter_S{};
+    size_t op22_static_root_entries{}; // OP22 (29.11 gamma): входы в корни основного прохода за кадр.
+
+private:
+    // OP22 (29.11 gamma): временные списки фрустумов сохраняют ёмкость между кадрами.
+    xr_vector<StaticTraversalPlan> multifrustum_plans;
+    bool static_node_visible(dxRender_Visual* visual, vis_data& vis);
+    void apply_static_plan(const StaticTraversalPlan& plan);
 
 public:
     void set_Feedback(R_feedback* V, u32 id)
@@ -113,6 +137,7 @@ public:
     void unload();
 
     void add_static(dxRender_Visual* pVisual, const CFrustum& view, u32 planes);
+    void add_static_multifrustum(dxRender_Visual* root, const xr_vector<CFrustum>& frustums); // OP22 (29.11 gamma): общий спуск по сектору.
     void add_leafs_static(dxRender_Visual* pVisual); // if detected node's full visibility
 
     void add_leafs_dynamic(IRenderable* root, dxRender_Visual* pVisual, Fmatrix& xform); // if detected node's full visibility
@@ -136,7 +161,9 @@ public:
     // OP22 (SSS 23): вода своим элементом шейдера (se = nullptr - элемент самой воды), setup - константы на каждый объект
     void r_dsgraph_render_water(ShaderElement* se, const std::function<void(CBackend&)>& setup);
 
-    void build_subspace(const IRender_Sector::sector_id_t& start_sector_id, CFrustum& frustum, const Fmatrix& xform, const Fvector& camera_position, BOOL add_dynamic);
+    // OP22 (29.11 gamma): неподвижная лампа может переиспользовать результат отсечения её фрустумом.
+    void build_subspace(const IRender_Sector::sector_id_t& start_sector_id, CFrustum& frustum, const Fmatrix& xform, const Fvector& camera_position, BOOL add_dynamic,
+                        std::optional<StaticTraversalPlan>* lamp_static_plan = nullptr);
 };
 
 extern float r_ssaDISCARD;

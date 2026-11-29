@@ -209,5 +209,7 @@ bool dxRenderDeviceRender::ApplyPendingAAOptions()
         FAILED(HW.pDevice->GetDeviceRemovedReason()))
         return false;
 
-    return R_commit_pending_aa_options() && RImplementation.Target->ApplyAAOptions();
+    // OP22 (29.11 gamma): передаём изменение формата входа даже при прежних размерах RT.
+    const int oldLdrInput = ps_op22_aa_ldr_input;
+    return R_commit_pending_aa_options() && RImplementation.Target->ApplyAAOptions(oldLdrInput != ps_op22_aa_ldr_input);
 }

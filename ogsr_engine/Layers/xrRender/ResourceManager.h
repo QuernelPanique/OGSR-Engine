@@ -178,7 +178,7 @@ public:
     SGeometry* CreateGeom(u32 FVF, ID3DVertexBuffer* vb, ID3DIndexBuffer* ib);
     void DeleteGeom(const SGeometry* VS);
 
-    void DeferredLoad(BOOL E) { bDeferredLoad = E; }
+    void DeferredLoad(BOOL E); // OP22 (29.11 gamma): завершить очередь игры при переходе к загрузке уровня.
     void DeferredUpload();
 
     void Dump(bool bBrief) const;
@@ -190,6 +190,12 @@ public:
     bool op22_texture_remapped(const char* name, xr_string& out) const; // CTexture::Load: из какого файла грузить
 
 private:
+    // OP22 (29.11 gamma): отдельный поток DDS. Очередью управляет главный поток.
+    friend class CTexture;
+    std::unique_ptr<task_thread_pool::task_thread_pool> m_op22_texture_loader;
+    std::future<void> QueueTextureLoad(std::function<void()> job);
+    void WaitForTextureLoads();
+
     mutable std::shared_mutex m_op22_remap_lock; // DeferredUpload грузит текстуры в нескольких потоках
     xr_map<xr_string, xr_string> m_op22_remap;
 

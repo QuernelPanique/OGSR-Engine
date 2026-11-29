@@ -213,6 +213,7 @@ void CRender::level_Unload()
     Lights.Unload();
 
     //*** Visuals
+    ++op22_lamp_cache_level_generation; // OP22 (29.11 gamma): старые списки ламп отвергаются до обращения к геометрии.
     for (I = 0; I < Visuals.size(); I++)
     {
         Visuals[I]->Release();

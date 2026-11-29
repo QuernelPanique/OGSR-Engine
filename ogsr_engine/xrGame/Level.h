@@ -215,6 +215,7 @@ public:
     void cl_Process_Spawn(NET_Packet& P);
     void ProcessGameEvents();
     void ProcessGameSpawns();
+    void PrefetchQueuedSpawnVisual() override; // OP22 (29.11 gamma): читаем очередь спавна в конце кадра.
     void ProcessGameSpawnsDestroy(u32 dest, u16 type, NET_Packet& P); // OP22 (id32)
 
     // Input

@@ -21,7 +21,8 @@ void render_main::calculate_static()
 {
     static_calc_frame = Device.dwFrame;
 
-    static_waiter = TTAPI->submit([] {
+    // OP22 (29.11 gamma): снимаем настройку до передачи расчёта статики в рабочий поток.
+    static_waiter = TTAPI->submit([multifrustum = ps_op22_static_multifrustum != 0] {
         ZoneScoped;
 
         RImplementation.HOM.DispatchRender();
@@ -35,7 +36,7 @@ void render_main::calculate_static()
         dsgraph_main.phase = CRender::PHASE_NORMAL;
         dsgraph_main.marker++;
 
-        RImplementation.main_pass_static(dsgraph_main);
+        RImplementation.main_pass_static(dsgraph_main, multifrustum);
     });
 }
 

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "ParticleEffect.h"
+#include <cmath> // OP22 (29.11 gamma): std::lerp для угла и размера спрайта.
 #include <xmmintrin.h>
 
 #include "HUDInitializer.h"
@@ -66,6 +67,7 @@ CParticleEffect::~CParticleEffect()
 
 void CParticleEffect::Play()
 {
+    m_SpriteStep = 0; // OP22 (29.11 gamma): после запуска ждём новый снимок.
     if (m_Def->m_Flags.is(CPEDef::dfTimeLimit))
         m_fElapsedLimit = m_Def->m_fTimeLimit;
 
@@ -86,6 +88,7 @@ void CParticleEffect::Stop(BOOL bDefferedStop)
     else
     {
         m_RT_Flags.set(flRT_Playing, FALSE);
+        m_SpriteStep = 0; // OP22 (29.11 gamma): немедленная остановка сбрасывает историю.
     }
 }
 
@@ -97,6 +100,9 @@ void CParticleEffect::RefreshShader()
 
 void CParticleEffect::UpdateParent(const Fmatrix& m, const Fvector& velocity, BOOL bXFORM)
 {
+    // OP22 (29.11 gamma): при смене системы координат ждём снимок в новом режиме.
+    if (m_RT_Flags.is(flRT_XFORM) != (bXFORM != FALSE))
+        m_SpriteStep = 0;
     m_RT_Flags.set(flRT_XFORM, bXFORM);
 
     if (bXFORM)
@@ -121,6 +127,10 @@ void CParticleEffect::OnFrame(u32 frame_dt)
         int StepCount = 0;
         const u32 uDT_STEP = m_Def->GetUStep();
         const float fDT_STEP = m_Def->GetFStep();
+        // OP22 (29.11 gamma): обновляем историю только для активного сглаживания спрайтов.
+        const bool capture_sprites = ps_op22_particle_interp.load(std::memory_order_relaxed) && m_Def->m_Flags.is(CPEDef::dfSprite);
+        if (m_SpriteStep && (!capture_sprites || m_SpriteStep != uDT_STEP))
+            m_SpriteStep = 0;
         if (m_MemDT >= uDT_STEP)
         {
             // allow maximum of three steps (99ms) to avoid slowdown after loading
@@ -141,11 +151,15 @@ void CParticleEffect::OnFrame(u32 frame_dt)
                     {
                         m_fElapsedLimit = m_Def->m_fTimeLimit;
                         Stop(true);
+                        m_SpriteStep = 0; // OP22 (29.11 gamma): на пропущенном шаге снимок не используем.
                         break;
                     }
                 }
             }
-            ParticleManager()->Update(m_HandleEffect, m_HandleActionList, fDT_STEP);
+            // OP22 (29.11 gamma): снимок относится к текущему фиксированному шагу.
+            ParticleManager()->Update(m_HandleEffect, m_HandleActionList, fDT_STEP, capture_sprites);
+            if (capture_sprites)
+                m_SpriteStep = uDT_STEP;
 
             Particle* particles;
             u32 p_cnt;
@@ -193,6 +207,7 @@ void CParticleEffect::OnFrame(u32 frame_dt)
 
 BOOL CParticleEffect::Compile(CPEDef* def)
 {
+    m_SpriteStep = 0; // OP22 (29.11 gamma): новый набор действий начинает без истории.
     m_Def = def;
 
     if (m_Def)
@@ -231,6 +246,7 @@ void CParticleEffect::Depart()
     m_RT_Flags.zero();
     m_fElapsedLimit = 0.f;
     m_MemDT = 0;
+    m_SpriteStep = 0; // OP22 (29.11 gamma): сбрасываем историю при возврате эффекта в пул.
     m_InitialPosition.set(0, 0, 0);
     m_XFORM.identity();
     vis.clear();
@@ -378,12 +394,12 @@ IC void FillSprite(FVF::LIT*& pv, const Fvector& pos, const Fvector& dir, const 
 
 extern ENGINE_API float psHUD_FOV;
 
-__forceinline void magnitude_sse(Fvector& vec, float& res)
+__forceinline void magnitude_sse(const Fvector& vec, float& res) // OP22 (29.11 gamma): скорость используется только для чтения.
 {
     __m128 tv, tu;
 
-    tv = _mm_load_ss((float*)&vec.x); // tv = 0 | 0 | 0 | x
-    tv = _mm_loadh_pi(tv, (__m64*)&vec.y); // tv = z | y | 0 | x
+    tv = _mm_load_ss(&vec.x); // tv = 0 | 0 | 0 | x
+    tv = _mm_loadh_pi(tv, reinterpret_cast<const __m64*>(&vec.y)); // tv = z | y | 0 | x
     tv = _mm_mul_ps(tv, tv); // tv = zz | yy | 0 | xx
     tu = _mm_movehl_ps(tv, tv); // tu = zz | yy | zz | yy
     tv = _mm_add_ss(tv, tu); // tv = zz | yy | 0 | xx + yy
@@ -394,16 +410,33 @@ __forceinline void magnitude_sse(Fvector& vec, float& res)
     _mm_store_ss((float*)&res, tv);
 }
 
-void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::LIT* pv, u32 p_from, u32 p_to)
+// OP22 (29.11 gamma): сглаживание спрайтов по образцу xray-monolith (themrdemonized).
+template <bool Interpolate>
+static void ParticleRenderStream(CParticleEffect& pPE, const Particle* particles, FVF::LIT* pv, u32 p_count,
+    std::span<const ParticleSpriteState> previous_sprites, float alpha)
 {
     float sina = 0.0f, cosa = 0.0f;
     // Xottab_DUTY: changed angle to be float instead of DWORD
     // But it must be 0xFFFFFFFF or otherwise some particles won't play
     float angle = float(0xFFFFFFFF); // XXX: check if we can replace with flt_max
 
-    for (u32 i = p_from; i < p_to; i++)
+    for (u32 i = 0; i < p_count; i++)
     {
-        Particle& m = particles[i];
+        const Particle& m = particles[i];
+
+        // OP22 (29.11 gamma): подмешиваем прошлый шаг только в координаты и параметры вершин.
+        const ParticleSpriteState* previous = nullptr;
+        if constexpr (Interpolate)
+        {
+            if (i < previous_sprites.size() && previous_sprites[i].valid)
+                previous = &previous_sprites[i];
+        }
+        Fvector sprite_pos, sprite_vel;
+        const Fvector& pos = previous ? sprite_pos.lerp(previous->pos, m.pos, alpha) : static_cast<const Fvector&>(m.pos);
+        const Fvector& vel = previous ? sprite_vel.lerp(previous->vel, m.vel, alpha) : static_cast<const Fvector&>(m.vel);
+        const float rotation = previous ? std::lerp(previous->rotation, m.rot.x, alpha) : m.rot.x;
+        const float size_x = previous ? std::lerp(previous->size_x, m.size.x, alpha) : m.size.x;
+        const float size_y = previous ? std::lerp(previous->size_y, m.size.y, alpha) : m.size.y;
 
         Fvector2 lt, rb;
         lt.set(0.f, 0.f);
@@ -411,9 +444,9 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
 
         _mm_prefetch((char*)&particles[i + 1], _MM_HINT_NTA);
 
-        if (angle != m.rot.x)
+        if (angle != rotation)
         {
-            angle = m.rot.x;
+            angle = rotation;
             sina = std::sinf(angle);
             cosa = std::cosf(angle);
         }
@@ -423,15 +456,15 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
         if (pPE.m_Def->m_Flags.is(CPEDef::dfFramed))
             pPE.m_Def->m_Frame.CalculateTC(iFloor(float(m.frame) / 255.f), lt, rb);
 
-        float r_x = m.size.x * 0.5f;
-        float r_y = m.size.y * 0.5f;
+        float r_x = size_x * 0.5f;
+        float r_y = size_y * 0.5f;
         float speed = 0.0f;
 
         BOOL speed_calculated = FALSE;
 
         if (pPE.m_Def->m_Flags.is(CPEDef::dfVelocityScale))
         {
-            magnitude_sse(m.vel, speed);
+            magnitude_sse(vel, speed);
             speed_calculated = TRUE;
             r_x += speed * pPE.m_Def->m_VelocityScale.x;
             r_y += speed * pPE.m_Def->m_VelocityScale.y;
@@ -440,7 +473,7 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
         if (pPE.m_Def->m_Flags.is(CPEDef::dfAlignToPath))
         {
             if (!speed_calculated)
-                magnitude_sse(m.vel, speed);
+                magnitude_sse(vel, speed);
 
             if ((speed < EPS_S) && pPE.m_Def->m_Flags.is(CPEDef::dfWorldAlign))
             {
@@ -449,20 +482,20 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
                 if (pPE.m_RT_Flags.is(CParticleEffect::flRT_XFORM))
                 {
                     Fvector p;
-                    pPE.m_XFORM.transform_tiny(p, m.pos);
+                    pPE.m_XFORM.transform_tiny(p, pos);
                     M.mulA_43(pPE.m_XFORM);
                     FillSprite(pv, M.k, M.i, p, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
                 }
                 else
                 {
-                    FillSprite(pv, M.k, M.i, m.pos, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                    FillSprite(pv, M.k, M.i, pos, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
                 }
             }
             else if ((speed >= EPS_S) && pPE.m_Def->m_Flags.is(CPEDef::dfFaceAlign))
             {
                 Fmatrix M;
                 M.identity();
-                M.k.div(m.vel, speed);
+                M.k.div(vel, speed);
                 M.j.set(0, 1, 0);
                 if (_abs(M.j.dotproduct(M.k)) > .99f)
                     M.j.set(0, 0, 1);
@@ -474,33 +507,33 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
                 if (pPE.m_RT_Flags.is(CParticleEffect::flRT_XFORM))
                 {
                     Fvector p;
-                    pPE.m_XFORM.transform_tiny(p, m.pos);
+                    pPE.m_XFORM.transform_tiny(p, pos);
                     M.mulA_43(pPE.m_XFORM);
                     FillSprite(pv, M.j, M.i, p, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
                 }
                 else
                 {
-                    FillSprite(pv, M.j, M.i, m.pos, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                    FillSprite(pv, M.j, M.i, pos, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
                 }
             }
             else
             {
                 Fvector dir;
                 if (speed >= EPS_S)
-                    dir.div(m.vel, speed);
+                    dir.div(vel, speed);
                 else
                     dir.setHP(-pPE.m_Def->m_APDefaultRotation.y, -pPE.m_Def->m_APDefaultRotation.x);
 
                 if (pPE.m_RT_Flags.is(CParticleEffect::flRT_XFORM))
                 {
                     Fvector p, d;
-                    pPE.m_XFORM.transform_tiny(p, m.pos);
+                    pPE.m_XFORM.transform_tiny(p, pos);
                     pPE.m_XFORM.transform_dir(d, dir);
                     FillSprite(pv, p, d, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
                 }
                 else
                 {
-                    FillSprite(pv, m.pos, dir, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                    FillSprite(pv, pos, dir, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
                 }
             }
         }
@@ -509,12 +542,12 @@ void ParticleRenderStream(CParticleEffect& pPE, PAPI::Particle* particles, FVF::
             if (pPE.m_RT_Flags.is(CParticleEffect::flRT_XFORM))
             {
                 Fvector p;
-                pPE.m_XFORM.transform_tiny(p, m.pos);
+                pPE.m_XFORM.transform_tiny(p, pos);
                 FillSprite(pv, Device.vCameraTop, Device.vCameraRight, p, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
             }
             else
             {
-                FillSprite(pv, Device.vCameraTop, Device.vCameraRight, m.pos, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
+                FillSprite(pv, Device.vCameraTop, Device.vCameraRight, pos, lt, rb, r_x, r_y, color_rgba_f(m.colorR, m.colorG, m.colorB, m.colorA), sina, cosa);
             }
         }
     }
@@ -539,7 +572,18 @@ void CParticleEffect::Render(CBackend& cmd_list, float, bool)
             const u32 dwCount = p_cnt << 2;
             FVF::LIT* pv_start = (FVF::LIT*)RImplementation.Vertex.Lock(ps_op22_particles_opt ? dwCount : dwCount * 4, geom->vb_stride, dwOffset);
 
-            ParticleRenderStream(*this, particles, pv_start, 0, p_cnt);
+            // OP22 (29.11 gamma): основной контекст ждёт подготовку частиц перед отрисовкой.
+            // Фоновые проходы теней могут рисовать раньше и историю не читают.
+            if (cmd_list.context_id == CHW::IMM_CTX_ID && ps_op22_particle_interp.load(std::memory_order_relaxed) && m_SpriteStep)
+            {
+                const auto previous_sprites = ParticleManager()->GetPreviousSprites(m_HandleEffect);
+                const float alpha = float(m_MemDT) / float(m_SpriteStep);
+                ParticleRenderStream<true>(*this, particles, pv_start, p_cnt, previous_sprites, alpha);
+            }
+            else
+            {
+                ParticleRenderStream<false>(*this, particles, pv_start, p_cnt, {}, 0.f);
+            }
 
             RImplementation.Vertex.Unlock(dwCount, geom->vb_stride);
             if (dwCount)

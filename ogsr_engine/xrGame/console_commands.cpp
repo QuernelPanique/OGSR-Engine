@@ -104,6 +104,9 @@ void get_files_list(xr_vector<shared_str>& files, LPCSTR dir, LPCSTR file_ext)
     VERIFY(dir && file_ext);
     files.clear();
 
+    // OP22 (29.11 gamma): подсказки команды load читают готовые слоты.
+    if (!xr_strcmp(dir, "$game_saves$"))
+        CALifeStorageManager::finish_pending_save();
     FS_Path* P = FS.get_path(dir);
     P->m_Flags.set(FS_Path::flNeedRescan, TRUE);
     FS.m_Flags.set(CLocatorAPI::flNeedCheck, TRUE);
@@ -192,8 +195,7 @@ public:
         Msg("* [x-ray]: economy: strings[%d K], smem[%d K]", _eco_strings / 1024, _eco_smem);
 
 #ifdef DEBUG
-        Msg("* [x-ray]: file mapping: memory[%d K], count[%d]", g_file_mapped_memory / 1024, g_file_mapped_count);
-        dump_file_mappings();
+        dump_file_mappings(); // OP22 (29.11 gamma): счётчики отображений читаются под блокировкой внутри функции.
 #endif // DEBUG
     }
 };
@@ -663,6 +665,8 @@ public:
 
     virtual void Execute(LPCSTR args)
     {
+        // OP22 (29.11 gamma): берём имя последнего сейва после его публикации.
+        CALifeStorageManager::finish_pending_save();
         if (args && *args)
         {
             strcpy_s(g_last_saved_game, args);
@@ -689,6 +693,8 @@ public:
 
     virtual void Save(IWriter* F)
     {
+        // OP22 (29.11 gamma): сохраняем в конфиг имя опубликованного сейва.
+        CALifeStorageManager::finish_pending_save();
         if (!*g_last_saved_game)
             return;
 

@@ -12,10 +12,47 @@
 #include "../xrRender/dxRenderDeviceRender.h"
 
 #include "StateManager/dx10ShaderResourceStateCache.h"
+#include <wrl/client.h> // OP22 (29.11 gamma): DDS и SRV живут до освобождения результата очереди.
 
 #define PRIORITY_HIGH 12
 #define PRIORITY_NORMAL 8
 #define PRIORITY_LOW 4
+
+// OP22 (29.11 gamma): рабочий поток публикует только результат. Контексты рендера могут читать его одновременно.
+struct CTexture::AsyncDDS
+{
+    std::shared_future<void> completion;
+    std::atomic<bool> ready{false};
+    Microsoft::WRL::ComPtr<ID3DBaseTexture> surface;
+    Microsoft::WRL::ComPtr<ID3DShaderResourceView> view;
+    u32 width{};
+    u32 height{};
+    u32 memory : 28 {};
+};
+
+const CTexture::AsyncDDS& CTexture::WaitForDDS() const
+{
+    const auto& dds = *m_op22_async_dds;
+    if (!dds.ready.load(std::memory_order_acquire))
+    {
+        ZoneScopedN("OP22 DDS wait");
+        const Op22HitchTimer timer(Op22HitchStage::tex, true, loadedName.c_str());
+        const auto completion = dds.completion;
+        completion.get();
+    }
+    return dds;
+}
+
+void CTexture::ClearAsyncDDS()
+{
+    if (m_op22_async_dds && m_op22_async_dds->ready.load(std::memory_order_acquire))
+    {
+        desc_Width = m_op22_async_dds->width;
+        desc_Height = m_op22_async_dds->height;
+        flags.memUsage = m_op22_async_dds->memory;
+    }
+    m_op22_async_dds.reset();
+}
 
 void resptrcode_texture::create(LPCSTR _name) { _set(DEV->_CreateTexture(_name)); }
 
@@ -45,6 +82,15 @@ CTexture::~CTexture()
 
 void CTexture::surface_set(ID3DBaseTexture* surf)
 {
+    // OP22 (29.11 gamma): если текстуре явно назначают поверхность, сначала снимаем результат DDS.
+    if (m_op22_async_dds)
+    {
+        if (WaitForDDS().surface.Get() == surf)
+            return;
+        ClearAsyncDDS();
+        PostLoad();
+    }
+
     if (pSurface == surf)
         return;
 
@@ -166,10 +212,26 @@ void CTexture::swap_render_target_surface(CTexture& other)
 
 ID3DBaseTexture* CTexture::surface_get() const
 {
+    // OP22 (29.11 gamma): небо и цветокоррекция запрашивают ресурс напрямую, до bind().
+    if (m_op22_async_dds)
+        return WaitForDDS().surface.Get();
+
     //if (pSurface)
     //    pSurface->AddRef();
 
     return pSurface;
+}
+
+// OP22 (29.11 gamma): запросы размеров и SRV ждут так же, как обычная привязка к шейдеру.
+u32 CTexture::get_Width() { return m_op22_async_dds ? WaitForDDS().width : desc_Width; }
+u32 CTexture::get_Height() { return m_op22_async_dds ? WaitForDDS().height : desc_Height; }
+ID3DShaderResourceView* CTexture::get_SRView() const { return m_op22_async_dds ? WaitForDDS().view.Get() : m_pSRView; }
+
+u32 CTexture::GetMemoryUsage() const
+{
+    if (m_op22_async_dds && m_op22_async_dds->ready.load(std::memory_order_acquire))
+        return m_op22_async_dds->memory;
+    return flags.memUsage;
 }
 
 void CTexture::PostLoad()
@@ -193,31 +255,32 @@ void CTexture::apply_load(CBackend& cmd_list, u32 dwStage)
     bind(cmd_list, dwStage);
 };
 
-void CTexture::Apply(CBackend& cmd_list, u32 dwStage) const
+// OP22 (29.11 gamma): штатные обработчики передают свой SRV, обработчик DDS — готовый SRV из очереди.
+void CTexture::Apply(CBackend& cmd_list, u32 dwStage, ID3DShaderResourceView* view) const
 {
     if (dwStage < rstVertex) //	Pixel shader stage resources
     {
-        cmd_list.SRVSManager.SetPSResource(dwStage, m_pSRView);
+        cmd_list.SRVSManager.SetPSResource(dwStage, view);
     }
     else if (dwStage < rstGeometry) //	Vertex shader stage resources
     {
-        cmd_list.SRVSManager.SetVSResource(dwStage - rstVertex, m_pSRView);
+        cmd_list.SRVSManager.SetVSResource(dwStage - rstVertex, view);
     }
     else if (dwStage < rstHull) //	Geometry shader stage resources
     {
-        cmd_list.SRVSManager.SetGSResource(dwStage - rstGeometry, m_pSRView);
+        cmd_list.SRVSManager.SetGSResource(dwStage - rstGeometry, view);
     }
     else if (dwStage < rstDomain) //	Geometry shader stage resources
     {
-        cmd_list.SRVSManager.SetHSResource(dwStage - rstHull, m_pSRView);
+        cmd_list.SRVSManager.SetHSResource(dwStage - rstHull, view);
     }
     else if (dwStage < rstCompute) //	Geometry shader stage resources
     {
-        cmd_list.SRVSManager.SetDSResource(dwStage - rstDomain, m_pSRView);
+        cmd_list.SRVSManager.SetDSResource(dwStage - rstDomain, view);
     }
     else if (dwStage < rstInvalid) //	Geometry shader stage resources
     {
-        cmd_list.SRVSManager.SetCSResource(dwStage - rstCompute, m_pSRView);
+        cmd_list.SRVSManager.SetCSResource(dwStage - rstCompute, view);
     }
     else
         VERIFY("Invalid stage");
@@ -302,6 +365,12 @@ void CTexture::apply_normal(CBackend& cmd_list, u32 dwStage)
     Apply(cmd_list, dwStage);
 }
 
+// OP22 (29.11 gamma): даже первый кадр привязывает готовую текстуру.
+void CTexture::apply_async_dds(CBackend& cmd_list, u32 dwStage)
+{
+    Apply(cmd_list, dwStage, WaitForDDS().view.Get());
+}
+
 void CTexture::set_slice(int slice)
 {
     m_pSRView = (slice < 0) ? srv_all : srv_per_slice[slice];
@@ -315,6 +384,72 @@ void CTexture::Preload(const char* Name)
     m_bumpmap = DEV->m_textures_description.GetBumpName(Name);
     m_material = DEV->m_textures_description.GetMaterial(Name);
     m_detail_scale = DEV->m_textures_description.GetScale(Name);
+}
+
+// OP22 (29.11 gamma): ставим обычную DDS в очередь, видео, анимации и RT идут штатным путём.
+bool CTexture::TryQueueDDS()
+{
+    if (FS.m_Flags.test(CLocatorAPI::flDumpFileActivity) ||
+        (HW.pDevice->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED))
+        return false;
+
+    xr_string remapped;
+    const char* name = DEV->op22_texture_remapped(cName.c_str(), remapped) ? remapped.c_str() : cName.c_str();
+    if (0 == _stricmp(name, "$null") || strstr(name, "$user$"))
+        return false;
+
+    string_path path;
+    if (FS.exist(path, fsgame::game_textures, name, ".ogm") ||
+        FS.exist(path, fsgame::game_textures, name, ".avi") ||
+        FS.exist(path, fsgame::game_textures, name, ".seq") ||
+        !CRender::texture_find_dds(name, path))
+        return false;
+
+    auto open = FS.snapshot_reader(path);
+    if (!open)
+        return false;
+
+    auto dds = std::make_shared<AsyncDDS>();
+    const std::weak_ptr<AsyncDDS> pending = dds;
+    dds->completion = DEV->QueueTextureLoad([pending, open = std::move(open), path = xr_string(path), debugName = xr_string(cName.c_str())] {
+        const auto result = pending.lock();
+        if (!result)
+            return; // Текстура уже выгружена или её заменили через texture_remap.
+
+        ZoneScopedN("OP22 DDS load");
+        ZoneText(path.c_str(), path.size());
+        const std::unique_ptr<IReader, void (*)(IReader*)> file(open(), [](IReader* reader) { reader->close(); });
+        R_ASSERT2(file, path.c_str());
+
+        u32 memory = 0;
+        result->surface.Attach(CRender::texture_load_dds(path.c_str(), *file, memory));
+        if (auto* surface = result->surface.Get())
+        {
+            result->memory = memory;
+            CHK_DX(HW.pDevice->CreateShaderResourceView(surface, nullptr, result->view.GetAddressOf()));
+
+            D3D_RESOURCE_DIMENSION type;
+            surface->GetType(&type);
+            if (type == D3D_RESOURCE_DIMENSION_TEXTURE2D)
+            {
+                D3D_TEXTURE2D_DESC desc;
+                static_cast<ID3DTexture2D*>(surface)->GetDesc(&desc);
+                result->width = desc.Width;
+                result->height = desc.Height;
+            }
+            DXUT_SetDebugName(surface, debugName.c_str());
+        }
+        result->ready.store(true, std::memory_order_release);
+    });
+    if (!dds->completion.valid())
+        return false;
+
+    loadedName = name;
+    Preload(name);
+    flags.bLoaded = true;
+    m_op22_async_dds = std::move(dds);
+    bind = fastdelegate::MakeDelegate(this, &CTexture::apply_async_dds);
+    return true;
 }
 
 void CTexture::Load()
@@ -573,6 +708,7 @@ void CTexture::Load(const char* Name)
 
 void CTexture::UnloadImpl()
 {
+    ClearAsyncDDS(); // OP22 (29.11 gamma): сброс отменяет ещё не начатую задачу и отпускает готовую DDS.
 #ifdef DEBUG
     string_path msg_buff;
     xr_sprintf(msg_buff, sizeof(msg_buff), "* Unloading texture [%s] pSurface RefCount=", cName.c_str());

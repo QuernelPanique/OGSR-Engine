@@ -4,7 +4,8 @@
 #include <chrono>
 
 // OP22 (28.11 perf): замеры участков кадра из главного и рабочих потоков.
-enum class Op22HitchStage { gc, alife, destroy, spawn, tex, present_wait, count };
+// OP22 (29.11 gamma): отдельно считаем прогрев, создание и net_Spawn.
+enum class Op22HitchStage { gc, alife, destroy, spawn, tex, present_wait, spawn_prefetch, spawn_create, spawn_net, count };
 
 class Op22HitchTimer
 {

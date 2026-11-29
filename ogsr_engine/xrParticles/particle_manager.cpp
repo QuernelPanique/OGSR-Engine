@@ -142,11 +142,13 @@ void CParticleManager::StopEffect(int effect_id, int alist_id, BOOL deffered)
         // effect
         ParticleEffect* pe = GetEffectPtr(effect_id);
         pe->p_count = 0;
+        pe->previous_sprites.clear(); // OP22 (29.11 gamma): убираем историю остановленного эффекта.
     }
 }
 
 // update&render
-void CParticleManager::Update(int effect_id, int alist_id, float dt)
+// OP22 (29.11 gamma): снимок прошлого шага снимает тот же поток, который обновляет эффект.
+void CParticleManager::Update(int effect_id, int alist_id, float dt, bool capture_sprites)
 {
     ZoneScopedHot; // OP22: горячая зона
 
@@ -157,6 +159,20 @@ void CParticleManager::Update(int effect_id, int alist_id, float dt)
     VERIFY(pe);
 
     std::shared_lock m{pa->m_bLocked};
+
+    if (capture_sprites)
+    {
+        pe->previous_sprites.resize(pe->p_count);
+        for (u32 i = 0; i < pe->p_count; ++i)
+        {
+            const Particle& p = pe->particles[i];
+            pe->previous_sprites[i] = {p.pos, p.vel, p.rot.x, p.size.x, p.size.y, true};
+        }
+    }
+    else if (!pe->previous_sprites.empty())
+    {
+        pe->previous_sprites.clear();
+    }
 
     float kill_old_time = 1.0f;
 
@@ -236,6 +252,12 @@ u32 CParticleManager::GetParticlesCount(int effect_id)
 {
     ParticleEffect* pe = GetEffectPtr(effect_id);
     return pe->p_count;
+}
+
+// OP22 (29.11 gamma): рендер читает снимок после ожидания подготовки частиц.
+std::span<const ParticleSpriteState> CParticleManager::GetPreviousSprites(int effect_id)
+{
+    return std::span<const ParticleSpriteState>{GetEffectPtr(effect_id)->previous_sprites};
 }
 
 // action

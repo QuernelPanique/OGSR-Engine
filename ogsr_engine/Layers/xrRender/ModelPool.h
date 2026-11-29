@@ -85,6 +85,7 @@ public:
     void Logging(BOOL bEnable) { bLogging = bEnable; }
 
     void Prefetch();
+    bool PrefetchSpawnVisual(LPCSTR name); // OP22 (29.11 gamma): одна модель для отложенного спавна.
     void ClearPool(BOOL b_complete);
 
     void dump();

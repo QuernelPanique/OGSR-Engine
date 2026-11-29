@@ -11,6 +11,8 @@
 #include "FTreeVisual.h"
 #include "../xr_3da/x_ray.h"
 
+#include <span>
+
 using namespace R_dsgraph;
 
 //u32 mapNormalItems::instance_cnt = 0;
@@ -501,25 +503,22 @@ void R_dsgraph_structure::add_leafs_dynamic(IRenderable* root, dxRender_Visual* 
     }
 }
 
+// OP22 (29.11 gamma): одни и те же проверки для обычного спуска и сохранённого списка.
+IC bool R_dsgraph_structure::static_node_visible(dxRender_Visual* visual, vis_data& vis)
+{
+    if (vis.marker[context_id] == marker)
+        return false;
+    if (phase == CRender::PHASE_NORMAL && !RImplementation.HOM.visible(vis))
+        return false;
+    return visual->ignore_optimization || IsValuableToRender(visual, phase != CRender::PHASE_NORMAL);
+}
+
 void R_dsgraph_structure::add_leafs_static(dxRender_Visual* pVisual)
 {
     ZoneScopedHot;
 
-    if (pVisual->getVisData().marker[context_id] == marker)
+    if (!static_node_visible(pVisual, pVisual->getVisData()))
         return;
-
-    {
-        // ZoneScopedN("add_leafs_static/HOM+IsValuableToRender");
-
-        if (phase == CRender::PHASE_NORMAL && !RImplementation.HOM.visible(pVisual->getVisData()))
-        {
-            // Msg("add_leafs_static skip static model");
-            return;
-        }
-
-        if (!pVisual->ignore_optimization && !IsValuableToRender(pVisual, phase != CRender::PHASE_NORMAL))
-            return;
-    }
 
     switch (pVisual->Type)
     {
@@ -608,21 +607,8 @@ void R_dsgraph_structure::add_static(dxRender_Visual* pVisual, const CFrustum& v
     ZoneScopedHot; // OP22: горячая зона
 
     vis_data& vis = pVisual->getVisData();
-    if (vis.marker[context_id] == marker)
+    if (!static_node_visible(pVisual, vis))
         return;
-
-    {
-        // ZoneScopedN("add_leafs_static/HOM+IsValuableToRender");
-
-        if (phase == CRender::PHASE_NORMAL && !RImplementation.HOM.visible(pVisual->getVisData()))
-        {
-            // Msg("add_leafs_static skip static model");
-            return;
-        }
-
-        if (!pVisual->ignore_optimization && !IsValuableToRender(pVisual, phase != CRender::PHASE_NORMAL))
-            return;
-    }
 
     // Check frustum visibility and calculate distance to visual's center
     const EFC_Visible VIS = view.testSAABB(vis.sphere.P, vis.sphere.R, vis.box.data(), planes);
@@ -657,9 +643,124 @@ void R_dsgraph_structure::add_static(dxRender_Visual* pVisual, const CFrustum& v
     }
 }
 
+namespace
+{
+// OP22 (29.11 gamma): маски плоскостей передаются одним спуском, по образцу xray-monolith (themrdemonized).
+// Списки по фрустумам сохраняют очередность HOM, вставки и повторных добавлений LOD в OGSR.
+struct StaticFrustumPlan
+{
+    const CFrustum* frustum;
+    StaticTraversalPlan* entries;
+    u32 planes;
+    size_t hierarchy_entry;
+};
+
+struct StaticPlanBuilder
+{
+    // Буферы по глубине переиспользуются у соседних узлов. Добавление глубины не смещает буферы родителей.
+    xr_deque<xr_vector<StaticFrustumPlan>> child_frustums;
+    bool keep_hom_visits;
+
+    void collect(dxRender_Visual* visual, std::span<const StaticFrustumPlan> frustums, size_t depth = 0, bool check_rz = false)
+    {
+        using Action = StaticTraversalEntry::Action;
+        auto& vis = visual->getVisData();
+        const bool hierarchy = visual->Type == MT_HIERRARHY;
+        // Обычный путь вызывает HOM даже у узла, который затем отвергается плоскостью фрустума.
+        const bool test_hom_on_reject = keep_hom_visits && vis.hom_tested != Device.dwFrame && vis.hom_frame <= Device.dwFrame;
+        xr_vector<StaticFrustumPlan>* partial = nullptr;
+
+        for (const auto& input : frustums)
+        {
+            auto& plan = *input.entries;
+            u32 planes = input.planes;
+            const auto visibility = input.frustum->testSAABB(vis.sphere.P, vis.sphere.R, vis.box.data(), planes);
+            if (visibility == fcvNone)
+            {
+                if (test_hom_on_reject)
+                    plan.push_back({visual, 0, Action::TestHOM, check_rz});
+            }
+            else if (!hierarchy || visibility == fcvFully)
+            {
+                plan.push_back({visual, 0, Action::AddLeafs, check_rz});
+            }
+            else
+            {
+                if (!partial)
+                {
+                    if (child_frustums.size() == depth)
+                        child_frustums.emplace_back();
+                    partial = &child_frustums[depth];
+                    partial->clear();
+                }
+                partial->push_back({input.frustum, &plan, planes, plan.size()});
+                plan.push_back({visual, 0, Action::VisitHierarchy, check_rz});
+            }
+        }
+
+        if (partial)
+        {
+            for (auto* child : smart_cast<FHierrarhyVisual*>(visual)->children)
+                collect(child, *partial, depth + 1, true);
+
+            for (const auto& input : *partial)
+                (*input.entries)[input.hierarchy_entry].subtree_end = input.entries->size();
+        }
+    }
+};
+} // namespace
+
+// OP22 (29.11 gamma): выполняем проверки текущего кадра в исходном порядке обхода каждого фрустума.
+void R_dsgraph_structure::apply_static_plan(const StaticTraversalPlan& plan)
+{
+    for (size_t index = 0; index < plan.size();)
+    {
+        const auto& entry = plan[index++];
+        auto* visual = entry.visual;
+        const bool rz_enabled = !entry.check_rz || visual->getRZFlag();
+        switch (entry.action)
+        {
+        case StaticTraversalEntry::Action::AddLeafs:
+            if (rz_enabled)
+                add_leafs_static(visual);
+            break;
+        case StaticTraversalEntry::Action::VisitHierarchy:
+            if (!rz_enabled || !static_node_visible(visual, visual->getVisData()))
+                index = entry.subtree_end;
+            break;
+        case StaticTraversalEntry::Action::TestHOM:
+            if (rz_enabled && visual->getVisData().marker[context_id] != marker)
+                RImplementation.HOM.visible(visual->getVisData());
+            break;
+        }
+    }
+}
+
+// OP22 (29.11 gamma): один геометрический спуск по корню, затем прежняя последовательность вставки.
+void R_dsgraph_structure::add_static_multifrustum(dxRender_Visual* root, const xr_vector<CFrustum>& frustums)
+{
+    ZoneScoped;
+
+    if (multifrustum_plans.size() < frustums.size())
+        multifrustum_plans.resize(frustums.size());
+
+    xr_vector<StaticFrustumPlan> inputs;
+    inputs.reserve(frustums.size());
+    for (size_t i = 0; i < frustums.size(); ++i)
+        inputs.push_back({&frustums[i], &multifrustum_plans[i], frustums[i].getMask(), 0});
+
+    StaticPlanBuilder builder{{}, RImplementation.HOM.Allowed()};
+    builder.collect(root, inputs);
+    for (const auto& input : inputs)
+    {
+        apply_static_plan(*input.entries);
+        input.entries->clear();
+    }
+}
+
 // sub-space rendering - main procedure
 void R_dsgraph_structure::build_subspace(const IRender_Sector::sector_id_t& start_sector_id, CFrustum& frustum, const Fmatrix& xform, const Fvector& camera_position,
-                                         const BOOL add_dynamic)
+                                        const BOOL add_dynamic, std::optional<StaticTraversalPlan>* lamp_static_plan)
 {
     ZoneScoped;
 
@@ -679,28 +780,27 @@ void R_dsgraph_structure::build_subspace(const IRender_Sector::sector_id_t& star
         PortalTraverser.traverse(root_sector, frustum, camera_position, xform, 0);
     }
 
-    if (true)
+    // OP22 (29.11 gamma): кэшируем только отсечение по объёму лампы, по образцу xray-monolith (themrdemonized).
+    // SSA, дистанция до камеры, флаги, LOD, выбор шейдера и метки smapvis проверяются заново.
+    if (lamp_static_plan)
     {
-        for (const auto& sector : sector_portals_structure.Sectors)
+        if (!lamp_static_plan->has_value())
         {
-            dxRender_Visual* root = sector->root();
-            // for (u32 v_it = 0; v_it < sector->r_frustums.size(); v_it++)
-            {
-                add_static(root, frustum, frustum.getMask());
-            }
+            ZoneScopedN("build_lamp_static_plan");
+            auto& plan = lamp_static_plan->emplace();
+            const StaticFrustumPlan input[] = {{&frustum, &plan, frustum.getMask(), 0}};
+            StaticPlanBuilder builder{{}, false};
+            for (auto* sector : sector_portals_structure.Sectors)
+                builder.collect(sector->root(), input);
         }
+
+        ZoneScopedN("apply_lamp_static_plan");
+        apply_static_plan(lamp_static_plan->value());
     }
     else
     {
-        // Determine visibility for static geometry hierrarhy
-        for (const auto& r_sector : PortalTraverser.r_sectors)
-        {
-            dxRender_Visual* root = r_sector->root();
-            for (const auto& view : r_sector->r_frustums)
-            {
-                add_static(root, view, view.getMask());
-            }
-        }
+        for (auto* sector : sector_portals_structure.Sectors)
+            add_static(sector->root(), frustum, frustum.getMask());
     }
 
     if (add_dynamic)
@@ -833,6 +933,7 @@ void R_dsgraph_structure::load(const xr_vector<CSector::level_sector_data_t>& se
 
 void R_dsgraph_structure::unload()
 {
+    multifrustum_plans.clear(); // OP22 (29.11 gamma): освобождаем временные списки уровня.
     // OP22 (28.11 perf): после reset освобождаем ёмкость проходов при выгрузке уровня.
     for (u32 i = 0; i < SHADER_PASSES_MAX; ++i)
     {

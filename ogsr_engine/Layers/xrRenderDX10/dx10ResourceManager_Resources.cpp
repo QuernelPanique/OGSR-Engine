@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "../../xr_3da/render.h"
+#include "../../xr_3da/x_ray.h" // OP22 (29.11 gamma): проверка загрузочного экрана перед постановкой DDS в очередь.
 
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/tss.h"
@@ -443,15 +444,22 @@ CTexture* CResourceManager::_CreateTexture(LPCSTR _Name)
 
     CTexture* T = xr_new<CTexture>();
     T->dwFlags |= xr_resource_flagged::RF_REGISTERED;
-    m_textures.insert(mk_pair(T->set_name(Name), T));
-    T->Preload();
-
+    const char* registered_name = T->set_name(Name);
     const bool prefetch = Device.dwPrecacheFrame > 0;
+
+    // OP22 (29.11 gamma): по образцу xray-monolith (themrdemonized) ставим новые DDS в очередь до публикации в кэше.
+    // Имена и состояние загрузки уровня читаем из главного потока, где они меняются.
+    const bool queued = Device.b_is_Ready && !bDeferredLoad && Device.OnMainThread() &&
+        ps_op22_tex_async && g_op22_ingame && !prefetch && !load_screen_renderer.IsActive() &&
+        g_loading_events.empty() && (!pApp || !pApp->IsLoading()) && T->TryQueueDDS();
+    m_textures.insert(mk_pair(registered_name, T));
+    if (!queued)
+        T->Preload();
 
     if (!prefetch)
         MsgDbg("~ %s name=%s", __FUNCTION__, Name);
 
-    if (Device.b_is_Ready && !bDeferredLoad)
+    if (Device.b_is_Ready && !bDeferredLoad && !queued)
     {
         T->Load();
     }

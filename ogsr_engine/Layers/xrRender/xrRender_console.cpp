@@ -266,6 +266,7 @@ int ps_op22_ssfx_ao_pass = 0; // 1 - AO проходом SSS 23 (вместо SS
 int ps_op22_ssfx_il_pass = 0; // 1 - IL проходом SSS 23 (вместо ssfx_indirect_light в combine_2), нужен перезапуск
 int ps_op22_ssfx_safe_switches = 1; // OP22 (28.11 perf): применяем переключатели вместе с пересозданием RT.
 int ps_op22_ssr_always = 0; // 1 - отражения SSR не только в дождь
+int ps_op22_ssr_direct = 0; // OP22 (29.11 gamma): сведение SSR сразу в цвет сцены.
 int ps_op22_ssfx_tiles = 0; // OP22 (28.11): 1 - AO/IL/тени солнца SSS считают половину клеток 8x8 за кадр (остальные - прошлый кадр, если надёжен), на лету
 // OP22 (SSS 23): вода (значения по умолчанию - как в SSS 23 / xray-monolith)
 int ps_op22_ssfx_water = 0; // 1 - обычная вода SSS 23 (отдельная очередь, отражения в уменьшенном разрешении), нужен перезапуск
@@ -277,17 +278,25 @@ Fvector4 ps_ssfx_water_setup2{0.8f, 6.0f, 0.3f, 0.5f}; // Reflection, Specular, 
 // в уменьшенном разрешении + размытие SSS 23 (ssfx_volumetric_blur), лучи у всех прожекторов с тенью, затухание с расстоянием.
 int ps_op22_ssfx_volumetric = 0; // 1 - включено, нужен перезапуск (буферы и шейдеры)
 int ps_op22_gpu_stats = 0; // OP22: 1 - раз в 5 с в лог: мс видеокарты по фазам кадра и мс кадра процессора (сразу)
+int ps_op22_tex_async = 0; // OP22 (29.11 gamma): загрузка новых DDS в фоне с ожиданием при первом использовании.
+int ps_op22_static_multifrustum = 0, ps_op22_lamp_static_cache = 0; // OP22 (29.11 gamma): сбор статики сцены и ламп.
 int ps_op22_ssfx_sss_ext = 0; // OP22 (SSS 23): 1 - экранные тени от ламп (8 ближних прожекторов/ламп с тенью; трава, земля, оружие), нужен перезапуск
 // OP22 (28.11 perf): значения переключателей рендера для сравнения в игре.
 int ps_op22_present_wait_early = 1;
 int ps_op22_upscale_mipbias = 1;
 int ps_op22_particles_opt = 1;
+// OP22 (29.11 gamma): целая настройка для консоли, атомарная копия для рендера.
+static int op22_particle_interp = 0;
+std::atomic<bool> ps_op22_particle_interp{false};
 int ps_op22_fsr3_reactive = 0;
 int ps_op22_skip_unused_dof_copy = 1;
 // OP22 (28.11 perf): переключатели для сравнения рендера с исходным путём.
 int ps_op22_smap_cache = 0, ps_op22_rt_pingpong = 1, ps_op22_scope2d_branch = 1;
 int ps_op22_3dss_lazy_fsr = 1, ps_op22_aa_history_reset = 1;
 static int ps_op22_aa_auto_apply = 1; // OP22 (29.11 p1): применяем режим и качество AA на границе кадра.
+// OP22 (29.11 gamma): LDR-вход применяется вместе с настройками AA, CAS и глубина линзы переключаются по кадрам.
+int ps_op22_aa_ldr_input = 0, ps_op22_cas_direct = 0, ps_op22_scope_depth_lazy = 0;
+static int aa_ldr_input_requested = 0;
 int ps_op22_terrain_height = 0; // OP22: 1 - параллакс земли берёт высоту из альфы _bump# деталей (у цветных текстур ОП альфа = 255 - плоско), нужен перезапуск
 int ps_op22_ssfx_sss = 0; // OP22 (SSS 23): 1 - экранные тени солнца отдельным проходом SSS 22 (учёт прошлого кадра, размытие), нужен перезапуск
 Fvector4 ps_ssfx_sss{1.0f, 1.0f, 1.0f, 0.0f}; // Dir Len, Omni Len, Grass shadows, -
@@ -510,12 +519,24 @@ static auto& AAOptions()
     return options;
 }
 
-bool R_has_pending_aa_options() { return aa_options_pending; }
-
-bool R_commit_pending_aa_options()
+// OP22 (29.11 gamma): при выключенном автоприменении LDR ждёт штатного сброса рендера.
+bool R_has_pending_aa_options()
 {
+    return aa_options_pending || (ps_op22_aa_auto_apply && aa_ldr_input_requested != ps_op22_aa_ldr_input);
+}
+
+bool R_commit_pending_aa_options(bool applyLdrInput)
+{
+    // OP22 (29.11 gamma): меняем флаг только перед пересозданием контекстов.
+    const bool ldrInputChanged = applyLdrInput && aa_ldr_input_requested != ps_op22_aa_ldr_input;
+    if (ldrInputChanged)
+    {
+        ps_op22_aa_ldr_input = aa_ldr_input_requested;
+        Msg("--[OP22] AA input flags: [%s]", ps_op22_aa_ldr_input ? "LDR" : "HDR");
+    }
+
     if (!aa_options_pending)
-        return false;
+        return ldrInputChanged;
 
     const u32 mode = ps_r_pp_aa_mode;
     const u32 fsrQuality = ps_r_fsr3_quality;
@@ -524,7 +545,8 @@ bool R_commit_pending_aa_options()
         option.Commit();
     aa_options_pending = false;
 
-    return mode != ps_r_pp_aa_mode || (mode == FSR3 && fsrQuality != ps_r_fsr3_quality) || (mode == DLSS && dlssQuality != ps_r_dlss_quality);
+    return ldrInputChanged || mode != ps_r_pp_aa_mode || (mode == FSR3 && fsrQuality != ps_r_fsr3_quality) ||
+        (mode == DLSS && dlssQuality != ps_r_dlss_quality);
 }
 
 // OP22 (29.11 p1): при отключении применяем уже введённые токены по старому пути.
@@ -537,7 +559,20 @@ public:
     {
         CCC_Integer::Execute(args);
         if (!ps_op22_aa_auto_apply)
-            R_commit_pending_aa_options();
+            R_commit_pending_aa_options(false); // OP22 (29.11 gamma): LDR остаётся отложенным до пересоздания контекста.
+    }
+};
+
+// OP22 (29.11 gamma): передаём новое значение потокам подготовки и отрисовки.
+class CCC_ParticleInterp : public CCC_Integer
+{
+public:
+    using CCC_Integer::CCC_Integer;
+
+    void Execute(LPCSTR args) override
+    {
+        CCC_Integer::Execute(args);
+        ps_op22_particle_interp.store(GetValue() != 0, std::memory_order_relaxed);
     }
 };
 
@@ -1136,6 +1171,7 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "op22_ssfx_il_pass", &ps_op22_ssfx_il_pass, 0, 1);
     CMD4(CCC_Integer, "op22_ssfx_safe_switches", &ps_op22_ssfx_safe_switches, 0, 1); // OP22 (28.11 perf): применяется при vid_restart.
     CMD4(CCC_Integer, "op22_ssr_always", &ps_op22_ssr_always, 0, 1);
+    CMD4(CCC_Integer, "op22_ssr_direct", &ps_op22_ssr_direct, 0, 1); // OP22 (29.11 gamma): переключается на лету.
     CMD4(CCC_Integer, "op22_ssfx_tiles", &ps_op22_ssfx_tiles, 0, 1);
     // OP22 (SSS 23): вода
     CMD4(CCC_Integer, "op22_ssfx_water", &ps_op22_ssfx_water, 0, 1);
@@ -1150,10 +1186,15 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "op22_terrain_height", &ps_op22_terrain_height, 0, 1);
     CMD4(CCC_Integer, "op22_ssfx_sss_ext", &ps_op22_ssfx_sss_ext, 0, 1);
     CMD4(CCC_Integer, "op22_gpu_stats", &ps_op22_gpu_stats, 0, 1);
+    CMD4(CCC_Integer, "op22_tex_async", &ps_op22_tex_async, 0, 1); // OP22 (29.11 gamma): применяется для следующих новых текстур.
+    // OP22 (29.11 gamma): оба пути переключаются на следующем кадре.
+    CMD4(CCC_Integer, "op22_static_multifrustum", &ps_op22_static_multifrustum, 0, 1);
+    CMD4(CCC_Integer, "op22_lamp_static_cache", &ps_op22_lamp_static_cache, 0, 1);
     // OP22 (28.11 perf): регистрация переключателей.
     CMD4(CCC_Integer, "op22_present_wait_early", &ps_op22_present_wait_early, 0, 1);
     CMD4(CCC_Integer, "op22_upscale_mipbias", &ps_op22_upscale_mipbias, 0, 1);
     CMD4(CCC_Integer, "op22_particles_opt", &ps_op22_particles_opt, 0, 1);
+    CMD4(CCC_ParticleInterp, "op22_particle_interp", &op22_particle_interp, 0, 1); // OP22 (29.11 gamma): переключение без перезапуска.
     CMD4(CCC_Integer, "op22_fsr3_reactive", &ps_op22_fsr3_reactive, 0, 1);
     CMD4(CCC_Integer, "op22_skip_unused_dof_copy", &ps_op22_skip_unused_dof_copy, 0, 1);
     // OP22 (28.11 perf): кэш теней пока зарезервирован, остальные переключатели работают при отрисовке.
@@ -1163,6 +1204,10 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "op22_3dss_lazy_fsr", &ps_op22_3dss_lazy_fsr, 0, 1);
     CMD4(CCC_Integer, "op22_aa_history_reset", &ps_op22_aa_history_reset, 0, 1);
     CMD4(CCC_AAAutoApply, "op22_aa_auto_apply", &ps_op22_aa_auto_apply, 0, 1); // OP22 (29.11 p1): автоприменение AA.
+    // OP22 (29.11 gamma): сохраняем запрошенный LDR-режим и переключатели копирования цвета и глубины.
+    CMD4(CCC_Integer, "op22_aa_ldr_input", &aa_ldr_input_requested, 0, 1);
+    CMD4(CCC_Integer, "op22_cas_direct", &ps_op22_cas_direct, 0, 1);
+    CMD4(CCC_Integer, "op22_scope_depth_lazy", &ps_op22_scope_depth_lazy, 0, 1);
     CMD4(CCC_Vector4, "ssfx_sss", &ps_ssfx_sss, (Fvector4{0, 0, 0, 0}), (Fvector4{3, 3, 1, 1}));
     CMD4(CCC_Vector4, "ssfx_sss_quality", &ps_ssfx_sss_quality, (Fvector4{1, 1, 0, 0}), (Fvector4{24, 12, 1, 1}));
     CMD4(CCC_Vector4, "ssfx_volumetric", &ps_ssfx_volumetric, (Fvector4{0, 0, 4, 1}), (Fvector4{1, 5, 16, 8}));

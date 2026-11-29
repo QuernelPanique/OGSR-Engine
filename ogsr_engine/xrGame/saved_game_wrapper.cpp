@@ -18,6 +18,7 @@
 #include "game_graph.h"
 #include "alife_simulator_header.h"
 #include "alife_simulator.h"
+#include "alife_storage_manager.h" // OP22 (29.11 gamma): ожидаем новый слот перед чтением.
 #include "alife_spawn_registry.h"
 #include "string_table.h"
 #include <limits>
@@ -118,6 +119,8 @@ bool CSavedGameWrapper::valid_saved_game(LPCSTR saved_game_name)
     if (!saved_game_name || strlen(saved_game_name) == 0)
         return false;
 
+    // OP22 (29.11 gamma): быстрая загрузка проверяет слот до команды load.
+    CALifeStorageManager::finish_pending_save();
     string_path file_name;
     if (!FS.exist(saved_game_full_name(saved_game_name, file_name)))
         return (false);
@@ -132,6 +135,8 @@ bool CSavedGameWrapper::valid_saved_game(LPCSTR saved_game_name)
 
 CSavedGameWrapper::CSavedGameWrapper(LPCSTR saved_game_name)
 {
+    // OP22 (29.11 gamma): предпросмотр читает уже опубликованный файл.
+    CALifeStorageManager::finish_pending_save();
     string_path preview_path;
     saved_game_full_name(saved_game_name, preview_path);
     R_ASSERT3(FS.exist(preview_path), "There is no saved game ", preview_path);

@@ -53,11 +53,12 @@ bool CRender::InFieldOfViewR(Fvector pos, float max_dist, bool check_direction)
 
 bool RESET_SECTORS_HACK{}; //После загрузки сейва на той же локе, пока не двинешься с места, сектор не хочет меняться
 
-void CRender::main_pass_static(R_dsgraph_structure& dsgraph)
+void CRender::main_pass_static(R_dsgraph_structure& dsgraph, bool multifrustum)
 {
     ZoneScoped;
 
     bool sectors_added = false;
+    size_t root_entries = 0; // OP22 (29.11 gamma): число входов в корни для сравнения двух путей.
 
     if (!ps_r2_ls_flags_ext.test(R2FLAGEXT_DISABLE_SECTORS))
     {
@@ -134,10 +135,18 @@ void CRender::main_pass_static(R_dsgraph_structure& dsgraph)
                 for (const auto& r_sector : sectors)
                 {
                     dxRender_Visual* root = r_sector->root();
-                    for (u32 v_it = 0; v_it < r_sector->r_frustums.size(); v_it++)
+                    const auto& frustums = r_sector->r_frustums;
+                    // OP22 (29.11 gamma): объединяем только спуск внутри сектора, по образцу xray-monolith (themrdemonized).
+                    if (multifrustum && frustums.size() > 1)
                     {
-                        const auto& view = r_sector->r_frustums[v_it];
-                        dsgraph.add_static(root, view, view.getMask());
+                        ++root_entries;
+                        dsgraph.add_static_multifrustum(root, frustums);
+                    }
+                    else
+                    {
+                        root_entries += frustums.size();
+                        for (const auto& view : frustums)
+                            dsgraph.add_static(root, view, view.getMask());
                     }
                 }
 
@@ -148,11 +157,13 @@ void CRender::main_pass_static(R_dsgraph_structure& dsgraph)
 
     if (!sectors_added)
     {
+        root_entries = dsgraph.sector_portals_structure.Sectors.size(); // OP22 (29.11 gamma): учитываем запасной обход.
         for (const auto& r_sector : dsgraph.sector_portals_structure.Sectors)
         {
             dsgraph.add_static(r_sector->root(), ViewBase, ViewBase.getMask());
         }
     }
+    dsgraph.op22_static_root_entries = root_entries; // OP22 (29.11 gamma): результат фонового расчёта.
 }
 
 void CRender::main_pass_dynamic(R_dsgraph_structure& dsgraph, bool fill_lights)
@@ -271,6 +282,7 @@ void CRender::Render()
 
     auto& dsgraph = get_imm_context();
     auto& cmd_list = dsgraph.cmd_list;
+    stats.op22_static_root_entries = 0; // OP22 (29.11 gamma): при пропуске кадра корни не рисуются.
 
     PIX_EVENT(CRender_Render);
 
@@ -358,6 +370,7 @@ void CRender::Render()
 
         r_main.ensure_calculate_static();
         r_main.wait_static();
+        stats.op22_static_root_entries = dsgraph.op22_static_root_entries; // OP22 (29.11 gamma): чтение после ожидания задачи.
 
         r_main.calculate_dynamic();
 
@@ -399,6 +412,8 @@ void CRender::Render()
         if (Details)
             Details->Render(cmd_list);
         {
+            // OP22 (29.11 gamma): после wait_dynamic очередь глубины линз уже готова. Копируем по образцу xray-monolith (themrdemonized).
+            if (!ps_op22_scope_depth_lazy || !dsgraph.mapScopeHUD.empty())
             {
                 PIX_EVENT(copy_zbuffer_scope);
 

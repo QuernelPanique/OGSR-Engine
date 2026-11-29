@@ -1,5 +1,7 @@
 #pragma once
 
+#include <span> // OP22 (29.11 gamma): доступ к истории спрайтов только для чтения.
+
 #define PARTICLES_API
 
 // Actually this must be < sqrt(MAXFLOAT) since we store this value squared.
@@ -104,6 +106,14 @@ public:
 		Flags16 flags; // 2
 	}; // = 76
 
+// OP22 (29.11 gamma): снимок для рендера хранится отдельно от состояния симуляции.
+struct ParticleSpriteState
+{
+    Fvector pos, vel;
+    float rotation, size_x, size_y;
+    bool valid;
+};
+
 typedef void (*OnBirthParticleCB)(void* owner, u32 param, PAPI::Particle& P, u32 idx);
 typedef void (*OnDeadParticleCB)(void* owner, u32 param, PAPI::Particle& P, u32 idx);
 //////////////////////////////////////////////////////////////////////
@@ -180,7 +190,7 @@ public:
     virtual void StopEffect(int effect_id, int alist_id, BOOL deffered = TRUE) = 0;
 
     // update&render
-    virtual void Update(int effect_id, int alist_id, float dt) = 0;
+    virtual void Update(int effect_id, int alist_id, float dt, bool capture_sprites) = 0; // OP22 (29.11 gamma): снимок до действий шага.
     virtual void Render(int effect_id) = 0;
     virtual void Transform(int alist_id, const Fmatrix& m, const Fvector& velocity) = 0;
 
@@ -194,6 +204,9 @@ public:
     // action
     virtual ParticleAction* CreateAction(PActionEnum type) = 0;
     virtual u32 LoadActions(int alist_id, IReader& R, bool copFormat) = 0;
+
+    // OP22 (29.11 gamma): снимок действителен до следующего обновления эффекта.
+    virtual std::span<const ParticleSpriteState> GetPreviousSprites(int effect_id) = 0;
 };
 
 PARTICLES_API IParticleManager* ParticleManager();

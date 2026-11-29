@@ -180,12 +180,16 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
 
         HW.get_context(CHW::IMM_CTX_ID)->CopyResource(rt_ssr1->pSurface, rt_ssr2->pSurface);
 
-        RenderScreenTriangle(cmd_list, rt_Generic_scene_scratch, s_ssr->E[1], [&]() {
+        // OP22 (29.11 gamma): сведение без копии, по образцу xray-monolith (themrdemonized).
+        // ogsr_ssr_combine читает снимок rt_Generic_0_temp и rt_ssr2, поэтому может писать в rt_Generic_0.
+        const bool ssr_direct = ps_op22_ssr_direct != 0;
+        RenderScreenTriangle(cmd_list, ssr_direct ? rt_Generic_0 : rt_Generic_scene_scratch, s_ssr->E[1], [&]() {
             cmd_list.set_c("ssr_setup", ps_ssfx_ssr_1);
             cmd_list.set_c("ssfx_ssr_2", ps_ssfx_ssr_2);
         });
 
-        HW.get_context(CHW::IMM_CTX_ID)->CopyResource(rt_Generic_0->pSurface, rt_Generic_scene_scratch->pSurface);
+        if (!ssr_direct)
+            HW.get_context(CHW::IMM_CTX_ID)->CopyResource(rt_Generic_0->pSurface, rt_Generic_scene_scratch->pSurface);
     }
 
     op22_gpu_mark("ssr");
@@ -300,7 +304,8 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
     bool temporalOutput{false};
     if (ps_r_pp_aa_mode) // должно быть перед 3DSS
     {
-        temporalOutput = PhaseAA(cmd_list, need_heatvision ? nullptr : reactiveMask); // OP22 (28.11 perf): маска относится к обычному цвету сцены.
+        // OP22 (29.11 gamma): обычный CAS сохраняет цвет в generic_combine для 3D-линзы.
+        temporalOutput = PhaseAA(cmd_list, need_heatvision ? nullptr : reactiveMask, need_3dss);
     }
     else
     {

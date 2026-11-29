@@ -394,6 +394,7 @@ CRenderTarget::CRenderTarget()
 
     s_taa.create("temporal_antialiasing");
     s_cas.create("contrast_adaptive_sharpening");
+    InitDirectCAS(); // OP22 (29.11 gamma): готовим привязку для прямого CAS на этапе создания RT.
     s_temporal_resolve.create("temporal_resolve");
 
     for (u32 idx{}; const auto& size : options.sun_cascades_smapsize)
@@ -656,6 +657,30 @@ CRenderTarget::~CRenderTarget()
 
     _RELEASE(m_ImguiSRV);
     _RELEASE(m_ImguiTex);
+}
+
+// OP22 (29.11 gamma): используем исходный шейдер CAS и меняем только привязку входного цвета.
+void CRenderTarget::InitDirectCAS()
+{
+    if (!s_cas || !s_cas->E[0] || s_cas->E[0]->passes.size() != 1)
+        return;
+
+    const SPass& source = *s_cas->E[0]->passes[0];
+    if (!source.T || source.T->size() != 1 || source.T->front().second != rt_Postprocess_0->pTexture)
+        return;
+
+    auto& resources = *dxRenderDeviceRender::Instance().Resources;
+    STextureList textures;
+    textures.emplace_back(source.T->front().first, rt_Generic_combine->pTexture);
+
+    SPass pass = source;
+    pass.dwFlags = 0; // Локальный прототип ещё не зарегистрирован.
+    pass.T = resources._CreateTextureList(textures);
+
+    ShaderElement element;
+    element.flags = s_cas->E[0]->flags;
+    element.passes.push_back(resources._CreatePass(pass));
+    s_cas_direct = resources._CreateElement(std::move(element));
 }
 
 void CRenderTarget::reset_light_marker(CBackend& cmd_list, bool bResetStencil)

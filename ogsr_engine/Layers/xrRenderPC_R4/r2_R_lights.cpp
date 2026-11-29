@@ -41,7 +41,9 @@ void CRender::render_lights_shadowed_one(light_ctx& task)
 
         dsgraph.max_render_distance = std::max(30.f, L->get_range() + 20.f);
 
-        dsgraph.build_subspace(L->spatial.sector_id, view_frustum, L->X.S.combine, L->position, TRUE);
+        // OP22 (29.11 gamma): переиспользуем только список статики. Динамика и запись карты идут прежним путём.
+        auto* static_plan = L->prepare_lamp_static_plan(op22_lamp_cache_level_generation, dsgraph.max_render_distance);
+        dsgraph.build_subspace(L->spatial.sector_id, view_frustum, L->X.S.combine, L->position, TRUE, static_plan);
 
         const bool bNormal = dsgraph.mapNormalCount > 0 || dsgraph.mapMatrixCount > 0;
         if (bNormal)
