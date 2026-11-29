@@ -201,3 +201,13 @@ void dxRenderDeviceRender::WaitForFrameLatency()
         SUCCEEDED(HW.pDevice->GetDeviceRemovedReason()))
         HW.WaitOnSwapChain(true);
 }
+
+// OP22 (29.11 p1): проверяем только готовое устройство с новым запросом AA.
+bool dxRenderDeviceRender::ApplyPendingAAOptions()
+{
+    if (!R_has_pending_aa_options() || !Resources || !RImplementation.Target || !HW.pDevice || !HW.m_pSwapChain || GetDeviceState() != dsOK ||
+        FAILED(HW.pDevice->GetDeviceRemovedReason()))
+        return false;
+
+    return R_commit_pending_aa_options() && RImplementation.Target->ApplyAAOptions();
+}

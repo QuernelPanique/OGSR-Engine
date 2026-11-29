@@ -480,9 +480,11 @@ static FfxFsr3UpscalerQualityMode GetRequestedFsr3Quality()
         std::clamp(ps_r_fsr3_quality, static_cast<u32>(FSR3_QUALITY_NATIVE_AA), static_cast<u32>(FSR3_QUALITY_ULTRA_PERFORMANCE)));
 }
 
-void CRenderTarget::ConfigureTemporalRenderSize()
+// OP22 (29.11 p1): запрос размеров общий для проверки и создания RT.
+static bool ResolveTemporalRenderSize(u32 displayWidth, u32 displayHeight, u32& renderWidth, u32& renderHeight)
 {
-    SetTemporalRenderSize(Device.dwWidth, Device.dwHeight, Device.dwWidth, Device.dwHeight);
+    renderWidth = displayWidth;
+    renderHeight = displayHeight;
 
     if (ps_r_pp_aa_mode == DLSS)
     {
@@ -495,9 +497,10 @@ void CRenderTarget::ConfigureTemporalRenderSize()
         {
             NGXWrapper.RefreshAvailablePresets();
             DlssResolutionInfo resolutionInfo{};
-            if (NGXWrapper.QueryOptimalSettings(Device.dwWidth, Device.dwHeight, quality, resolutionInfo))
+            if (NGXWrapper.QueryOptimalSettings(displayWidth, displayHeight, quality, resolutionInfo))
             {
-                SetTemporalRenderSize(resolutionInfo.renderWidth, resolutionInfo.renderHeight, Device.dwWidth, Device.dwHeight);
+                renderWidth = resolutionInfo.renderWidth;
+                renderHeight = resolutionInfo.renderHeight;
             }
             else
             {
@@ -507,29 +510,49 @@ void CRenderTarget::ConfigureTemporalRenderSize()
                 Msg("!![DLSS] falling back to DLAA because optimal settings could not be queried");
             }
 
-            Msg("--[DLSS] physical render domain: [%ux%u] -> [%ux%u]", GetRenderWidth(), GetRenderHeight(), GetDisplayWidth(), GetDisplayHeight());
-            return;
+            return true;
         }
     }
 
     if (ps_r_pp_aa_mode != FSR3)
-        return;
+        return false;
 
-    u32 renderWidth{};
-    u32 renderHeight{};
+    u32 fsrWidth{};
+    u32 fsrHeight{};
     const FfxFsr3UpscalerQualityMode quality = GetRequestedFsr3Quality();
-    const FfxErrorCode result =
-        ffxFsr3UpscalerGetRenderResolutionFromQualityMode(&renderWidth, &renderHeight, Device.dwWidth, Device.dwHeight, quality);
+    const FfxErrorCode result = ffxFsr3UpscalerGetRenderResolutionFromQualityMode(&fsrWidth, &fsrHeight, displayWidth, displayHeight, quality);
     if (result != FFX_OK)
     {
         Msg("!![FSR3] failed to calculate render resolution for quality [%u]. Error: [%d]", ps_r_fsr3_quality, result);
         ps_r_fsr3_quality = FSR3_QUALITY_NATIVE_AA;
-        return;
+        return false;
     }
 
+    renderWidth = fsrWidth;
+    renderHeight = fsrHeight;
+    return true;
+}
+
+// OP22 (29.11 p1): журналируем размеры действующих RT.
+static void LogTemporalRenderSize(const CRenderTarget& target)
+{
+    if (ps_r_pp_aa_mode == DLSS)
+        Msg("--[DLSS] physical render domain: [%ux%u] -> [%ux%u]", target.GetRenderWidth(), target.GetRenderHeight(), target.GetDisplayWidth(),
+            target.GetDisplayHeight());
+    else if (ps_r_pp_aa_mode == FSR3)
+        Msg("--[FSR3] quality: [%u], physical render domain: [%ux%u] -> [%ux%u]", ps_r_fsr3_quality, target.GetRenderWidth(), target.GetRenderHeight(),
+            target.GetDisplayWidth(), target.GetDisplayHeight());
+}
+
+void CRenderTarget::ConfigureTemporalRenderSize()
+{
+    // OP22 (29.11 p1): штатный сброс из меню тоже применяет пакет AA.
+    R_commit_pending_aa_options();
+    u32 renderWidth{}, renderHeight{};
+    const bool reportSize = ResolveTemporalRenderSize(Device.dwWidth, Device.dwHeight, renderWidth, renderHeight);
     SetTemporalRenderSize(renderWidth, renderHeight, Device.dwWidth, Device.dwHeight);
-    Msg("--[FSR3] quality: [%u], physical render domain: [%ux%u] -> [%ux%u]", ps_r_fsr3_quality, GetRenderWidth(), GetRenderHeight(), GetDisplayWidth(),
-        GetDisplayHeight());
+    if (reportSize)
+        LogTemporalRenderSize(*this);
 }
 
 void CRenderTarget::InitDLSS()
@@ -863,6 +886,40 @@ public:
 
     ~Fsr3Wrapper() { Destroy(); }
 } Fsr3Wrapper , Fsr3WrapperScope;
+
+// OP22 (29.11 p1): меняем RT только при других физических размерах сцены.
+bool CRenderTarget::ApplyAAOptions()
+{
+    const u32 displayWidth = GetDisplayWidth(), displayHeight = GetDisplayHeight();
+    u32 renderWidth{}, renderHeight{};
+    bool reportSize = ResolveTemporalRenderSize(displayWidth, displayHeight, renderWidth, renderHeight);
+    const auto sizeMatches = [&] {
+        return std::clamp(renderWidth, 1u, displayWidth) == GetRenderWidth() &&
+            std::clamp(renderHeight, 1u, displayHeight) == GetRenderHeight();
+    };
+
+    if (sizeMatches() && ps_r_pp_aa_mode == DLSS &&
+        (!NGXWrapper.IsCreated() || NGXWrapper.requestedQuality != static_cast<u32>(GetRequestedDlssQuality())))
+    {
+        InitDLSS();
+        if (ps_r_pp_aa_mode == FSR3)
+            reportSize = ResolveTemporalRenderSize(displayWidth, displayHeight, renderWidth, renderHeight);
+    }
+
+    if (!sizeMatches())
+    {
+        Msg("--[OP22] AA auto apply: render size [%ux%u] -> [%ux%u]", GetRenderWidth(), GetRenderHeight(),
+            std::clamp(renderWidth, 1u, displayWidth), std::clamp(renderHeight, 1u, displayHeight));
+        return true;
+    }
+
+    // OP22 (29.11 p1): у FSR3 контекст зависит от размеров, а качество хранится для журнала.
+    if (ps_r_pp_aa_mode == FSR3)
+        Fsr3Wrapper.requestedQuality = static_cast<u32>(GetRequestedFsr3Quality());
+    if (reportSize)
+        LogTemporalRenderSize(*this);
+    return false;
+}
 
 bool CRenderTarget::reset_3dss_rendertarget(const bool need_reset)
 {

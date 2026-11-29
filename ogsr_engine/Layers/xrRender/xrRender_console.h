@@ -9,6 +9,9 @@ extern ECORE_API u32 ps_r_dlss_quality;
 
 bool R_dlss_is_preset_available(u32 preset);
 void R_dlss_refresh_available_presets();
+// OP22 (29.11 p1): переносим значения из консоли в текущие настройки рендера.
+bool R_has_pending_aa_options();
+bool R_commit_pending_aa_options();
 extern char ps_r_dlss_dll_version[64];
 extern ECORE_API u32 ps_r_fsr3_quality;
 extern float ps_r_dlss_3dss_scale_factor;

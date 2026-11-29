@@ -40,4 +40,7 @@ public:
 
     // OP22 (28.11 perf): ожидание очереди GPU до обновления кадра.
     virtual void WaitForFrameLatency() = 0;
+
+    // OP22 (29.11 p1): применяем отложенные настройки AA и сообщаем, нужен ли сброс RT.
+    virtual bool ApplyPendingAAOptions() = 0;
 };

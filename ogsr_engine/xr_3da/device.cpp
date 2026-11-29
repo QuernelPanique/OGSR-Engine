@@ -323,6 +323,11 @@ void CRenderDevice::on_idle()
         return;
     }
 
+    // OP22 (29.11 p1): штатный сброс до обновления кадра и запуска фоновой работы.
+    if (b_is_Active && !load_screen_renderer.b_registered && (!pApp || !pApp->IsLoading()) &&
+        m_pRender && ::Render && m_pRender->ApplyPendingAAOptions())
+        Reset();
+
     {
         ZoneScoped;
 

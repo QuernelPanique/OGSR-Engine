@@ -287,6 +287,7 @@ int ps_op22_skip_unused_dof_copy = 1;
 // OP22 (28.11 perf): переключатели для сравнения рендера с исходным путём.
 int ps_op22_smap_cache = 0, ps_op22_rt_pingpong = 1, ps_op22_scope2d_branch = 1;
 int ps_op22_3dss_lazy_fsr = 1, ps_op22_aa_history_reset = 1;
+static int ps_op22_aa_auto_apply = 1; // OP22 (29.11 p1): применяем режим и качество AA на границе кадра.
 int ps_op22_terrain_height = 0; // OP22: 1 - параллакс земли берёт высоту из альфы _bump# деталей (у цветных текстур ОП альфа = 255 - плоско), нужен перезапуск
 int ps_op22_ssfx_sss = 0; // OP22 (SSS 23): 1 - экранные тени солнца отдельным проходом SSS 22 (учёт прошлого кадра, размытие), нужен перезапуск
 Fvector4 ps_ssfx_sss{1.0f, 1.0f, 1.0f, 0.0f}; // Dir Len, Omni Len, Grass shadows, -
@@ -467,15 +468,76 @@ public:
     void Status(TStatus& S) override { xr_strcpy(S, ps_r_dlss_dll_version); }
 };
 
-class CCC_DlssQuality : public CCC_Token
+// OP22 (29.11 p1): консоль и cfg_save видят новый токен сразу, рендер — на границе кадра.
+static bool aa_options_pending{};
+
+class CCC_AAOption : public CCC_Token
 {
+    u32* const active_value;
+    u32 pending_value{};
+
 public:
-    CCC_DlssQuality(LPCSTR N, u32* V, const xr_token* T) : CCC_Token(N, V, T) {}
+    CCC_AAOption(LPCSTR N, u32* V, const xr_token* T) : CCC_Token(N, V, T), active_value(V) {}
 
     void Execute(LPCSTR args) override
     {
+        if (ps_op22_aa_auto_apply && Device.b_is_Ready && value == active_value)
+        {
+            pending_value = *active_value;
+            value = &pending_value;
+            aa_options_pending = true;
+        }
+
         CCC_Token::Execute(args);
-        R_dlss_refresh_available_presets();
+        if (active_value == &ps_r_dlss_quality)
+            R_dlss_refresh_available_presets();
+    }
+
+    void Commit()
+    {
+        *active_value = *value;
+        value = active_value;
+    }
+};
+
+static auto& AAOptions()
+{
+    static CCC_AAOption options[]{
+        {"r_aa_mode", &ps_r_pp_aa_mode, pp_aa_mode_token},
+        {"r_aa_dlss_quality", &ps_r_dlss_quality, dlss_quality_token},
+        {"r_aa_fsr3_quality", &ps_r_fsr3_quality, fsr3_quality_token},
+    };
+    return options;
+}
+
+bool R_has_pending_aa_options() { return aa_options_pending; }
+
+bool R_commit_pending_aa_options()
+{
+    if (!aa_options_pending)
+        return false;
+
+    const u32 mode = ps_r_pp_aa_mode;
+    const u32 fsrQuality = ps_r_fsr3_quality;
+    const u32 dlssQuality = ps_r_dlss_quality;
+    for (auto& option : AAOptions())
+        option.Commit();
+    aa_options_pending = false;
+
+    return mode != ps_r_pp_aa_mode || (mode == FSR3 && fsrQuality != ps_r_fsr3_quality) || (mode == DLSS && dlssQuality != ps_r_dlss_quality);
+}
+
+// OP22 (29.11 p1): при отключении применяем уже введённые токены по старому пути.
+class CCC_AAAutoApply : public CCC_Integer
+{
+public:
+    using CCC_Integer::CCC_Integer;
+
+    void Execute(LPCSTR args) override
+    {
+        CCC_Integer::Execute(args);
+        if (!ps_op22_aa_auto_apply)
+            R_commit_pending_aa_options();
     }
 };
 
@@ -933,9 +995,9 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r2_visor_refl_intensity", &ps_r2_visor_refl_intensity, 0.f, 1.f);
     CMD4(CCC_Float, "r2_visor_refl_radius", &ps_r2_visor_refl_radius, 0.3f, 0.6f);
 
-    CMD3(CCC_Token, "r_aa_mode", &ps_r_pp_aa_mode, pp_aa_mode_token);
-    CMD3(CCC_DlssQuality, "r_aa_dlss_quality", &ps_r_dlss_quality, dlss_quality_token);
-    CMD3(CCC_Token, "r_aa_fsr3_quality", &ps_r_fsr3_quality, fsr3_quality_token);
+    // OP22 (29.11 p1): режим и качество применяются одной группой.
+    for (auto& option : AAOptions())
+        Console->AddCommand(&option);
     CMD3(CCC_DlssRenderPreset, "r_aa_dlss_preset", &ps_r_dlss_preset, dlss_mode_token);
     CMD1(CCC_DlssDllVersion, "r_aa_dlss_version");
 
@@ -1100,6 +1162,7 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "op22_scope2d_branch", &ps_op22_scope2d_branch, 0, 1);
     CMD4(CCC_Integer, "op22_3dss_lazy_fsr", &ps_op22_3dss_lazy_fsr, 0, 1);
     CMD4(CCC_Integer, "op22_aa_history_reset", &ps_op22_aa_history_reset, 0, 1);
+    CMD4(CCC_AAAutoApply, "op22_aa_auto_apply", &ps_op22_aa_auto_apply, 0, 1); // OP22 (29.11 p1): автоприменение AA.
     CMD4(CCC_Vector4, "ssfx_sss", &ps_ssfx_sss, (Fvector4{0, 0, 0, 0}), (Fvector4{3, 3, 1, 1}));
     CMD4(CCC_Vector4, "ssfx_sss_quality", &ps_ssfx_sss_quality, (Fvector4{1, 1, 0, 0}), (Fvector4{24, 12, 1, 1}));
     CMD4(CCC_Vector4, "ssfx_volumetric", &ps_ssfx_volumetric, (Fvector4{0, 0, 4, 1}), (Fvector4{1, 5, 16, 8}));

@@ -41,6 +41,9 @@ public:
     // OP22 (28.11 perf): вход в ожидание swapchain из цикла устройства.
     void WaitForFrameLatency() override;
 
+    // OP22 (29.11 p1): применяем запрос AA перед началом кадра.
+    bool ApplyPendingAAOptions() override;
+
 public:
     CResourceManager* Resources;
 

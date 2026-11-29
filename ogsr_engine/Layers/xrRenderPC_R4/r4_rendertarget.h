@@ -366,6 +366,8 @@ public:
 
     void SetTemporalRenderSize(u32 renderWidth, u32 renderHeight, u32 displayWidth, u32 displayHeight);
     void ConfigureTemporalRenderSize();
+    // OP22 (29.11 p1): true, если сцена требует RT с другими размерами.
+    bool ApplyAAOptions();
     void BeginTemporalUpscaleInput() { m_temporalUpscaleInput = true; }
     void EndTemporalUpscaleInput() { m_temporalUpscaleInput = false; }
     void ResetTemporalHistory();
