@@ -1119,14 +1119,14 @@ void CRender::End()
         cleanup_contexts();
     }
 
-    // OP22 (28.11 perf): прежнее ожидание перед Present доступно через консоль.
+    // OP22 (01.12 upstream): при выключенном раннем ожидании ждём здесь.
     if (!ps_op22_present_wait_early)
     {
         ZoneScopedN("PresentWait");
 
         // OP22 (28.11 perf): вычитаем ожидание очереди кадров из времени работы.
         const Op22HitchTimer timer(Op22HitchStage::present_wait);
-        HW.WaitOnSwapChain(); // wait for prev Present to finish. not sure that it is best place to wait, but it works
+        HW.WaitOnSwapChain();
     }
 
     {
@@ -1185,6 +1185,7 @@ void CRender::End()
             {
                 HW.m_pSwapChain->Present(0, DXGI_PRESENT_ALLOW_TEARING);
             }
+        HW.OnPresent(); // OP22 (01.12 upstream): следующее ожидание может взять новый слот.
     }
 
     TracyD3D11Collect(HW.profiler_ctx);

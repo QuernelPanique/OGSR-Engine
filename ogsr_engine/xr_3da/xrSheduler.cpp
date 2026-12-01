@@ -6,7 +6,7 @@
 
 float psShedulerCurrent = 10.f;
 float psShedulerTarget = 10.f;
-float psShedulerMax = 10.f;
+float psShedulerMax = 5.f; // OP22 (01.12 upstream): default budget from 000810536.
 constexpr float psShedulerReaction = 1.f; // 0.1f;
 
 // OP22: op22_frame_stats 1 - раз в 10 с строка [op22_frames] в логе: рывки кадра и цена очереди
@@ -377,7 +377,7 @@ void CSheduler::ProcessStep()
             {
                 // Msg("Break ProcessStep. Processed: [%u], left in queue: [%u]", ItemsProcessed.size(), Items.size());
                 if (processed == 1) // кто то жрет все время на кадре
-                    Msg("! Single item [%s] took whole update frame!!!", first_processed.c_str());
+                    MsgDbg("! Single item [%s] took whole update frame!!!", first_processed.c_str()); // OP22 (01.12 upstream): debug-only message.
             }
 
             stopped = true;

@@ -26,6 +26,7 @@ public:
     virtual void Enable(bool status);
     virtual bool OnKeyboard(int dik, EUIMessages keyboard_action);
     virtual void OnFocusLost();
+    virtual void ResetFocus() override;
 
     //режимы в которых можно нажимать кнопку
     typedef enum
@@ -51,7 +52,11 @@ public:
     } E_BUTTON_STATE;
 
     // Установка состояния кнопки: утоплена, не утоплена
-    void SetButtonMode(E_BUTTON_STATE eBtnState) { m_eButtonState = eBtnState; }
+    void SetButtonMode(E_BUTTON_STATE eBtnState)
+    {
+        m_eButtonState = eBtnState;
+        m_bMouseDown = false;
+    }
     E_BUTTON_STATE GetButtonsState() { return m_eButtonState; }
 
     // Поведение кнопки как переключателя реализовано пока только в режиме NORMAL_PRESS
@@ -94,6 +99,8 @@ protected:
     int m_uAccelerator[2];
     EGameActions m_uAcceleratorAction{kNOTBINDED};
     Fvector2 m_ShadowOffset;
+    bool m_bMouseDown{}; // OP22 (01.12 upstream): track a mouse press separately from the button state.
+    void ReleaseMousePress();
 
     DECLARE_SCRIPT_REGISTER_FUNCTION
 };

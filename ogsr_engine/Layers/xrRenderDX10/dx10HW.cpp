@@ -143,6 +143,7 @@ void CHW::CreateSwapChain2(HWND hw)
 
     R_CHK(m_pSwapChain->SetMaximumFrameLatency(2));
     m_frameLatencyWaitableObject = m_pSwapChain->GetFrameLatencyWaitableObject();
+    m_swapchain_waited = false;
 }
 
 void CHW::CreateDevice(HWND m_hWnd)
@@ -291,7 +292,7 @@ void CHW::DestroyDevice()
         CloseHandle(m_frameLatencyWaitableObject);
         m_frameLatencyWaitableObject = nullptr;
     }
-    m_earlyWaitFrame = u32(-1);
+    m_swapchain_waited = false;
 
     for (auto& id : d3d_contexts_pool)
     {
@@ -380,37 +381,13 @@ bool CHW::ThisInstanceIsGlobal() const
     return this == &HW;
 }
 
-void CHW::WaitOnSwapChain(bool early)
+void CHW::WaitOnSwapChain()
 {
-    // OP22 (28.11 perf): блокируем поток без опроса и не ждём повторно при переключении в этом кадре.
-    if (!m_frameLatencyWaitableObject)
+    // OP22 (01.12 upstream): сохраняем полученный слот между кадрами, пропустившими Present.
+    if (!m_frameLatencyWaitableObject || m_swapchain_waited)
         return;
 
-    if (early)
-    {
-        ZoneScopedN("PresentWaitEarly");
-        if (WaitForSingleObjectEx(m_frameLatencyWaitableObject, 1000, TRUE) == WAIT_OBJECT_0)
-            m_earlyWaitFrame = Device.dwFrame + 1;
-        return;
-    }
-
-    if (m_earlyWaitFrame == Device.dwFrame)
-        return;
-
-    // https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject
-
-    /*
-       [in] dwMilliseconds
-
-       If dwMilliseconds is zero, the function does not enter a wait state if the object is not signaled; it always returns immediately.
-    */
-
-    while (WaitForSingleObject(m_frameLatencyWaitableObject, 0))
-    {
-        // Issue X86 PAUSE or ARM YIELD instruction to reduce contention between
-        // hyper-threads
-        YieldProcessor();
-    }
+    m_swapchain_waited = WaitForSingleObject(m_frameLatencyWaitableObject, 1000) == WAIT_OBJECT_0;
 }
 
 void CHW::DumpVideoMemoryUsage() const

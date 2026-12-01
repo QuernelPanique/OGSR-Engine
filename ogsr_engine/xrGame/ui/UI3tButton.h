@@ -42,7 +42,11 @@ public:
 
     // check button
     bool GetCheck() { return m_eButtonState == BUTTON_PUSHED; }
-    void SetCheck(bool ch) { m_eButtonState = ch ? BUTTON_PUSHED : BUTTON_NORMAL; }
+    void SetCheck(bool ch)
+    {
+        m_eButtonState = ch ? BUTTON_PUSHED : BUTTON_NORMAL;
+        m_bMouseDown = false; // OP22 (01.12 upstream): clear the mouse press on a programmatic state change.
+    }
 
     // behavior
     virtual void DrawTexture();

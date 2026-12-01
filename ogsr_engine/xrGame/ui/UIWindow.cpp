@@ -461,6 +461,17 @@ bool CUIWindow::OnMouseDown(int mouse_btn) { return false; }
 
 bool CUIWindow::OnMouseUp(int mouse_btn) { return false; }
 
+// OP22 (01.12 upstream): clear focus for the entire hidden window tree.
+void CUIWindow::ResetFocus()
+{
+    if (m_bCursorOverWindow)
+        OnFocusLost();
+    m_bCursorOverWindowChanged = false;
+
+    for (auto* child : m_ChildWndList)
+        child->ResetFocus();
+}
+
 void CUIWindow::OnFocusReceive()
 {
     m_dwFocusReceiveTime = Device.dwTimeGlobal;

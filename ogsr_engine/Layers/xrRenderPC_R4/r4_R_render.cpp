@@ -402,6 +402,11 @@ void CRender::Render()
         LP_normal.vis_prepare(cmd_list);
     }
 
+    // OP22 (01.12 upstream): копируем ресурс глубины напрямую, сохраняя условия пропуска OP22.
+    auto copy_scene_depth = [&](const ref_rt& dest) {
+        HW.get_context(cmd_list.context_id)->CopyResource(dest->pSurface, Target->rt_Base_Depth->pSurface);
+    };
+
     //******* Main render :: PART-1 (second)
     {
         PIX_EVENT(DEFER_PART1_SPLIT);
@@ -416,22 +421,14 @@ void CRender::Render()
             if (!ps_op22_scope_depth_lazy || !dsgraph.mapScopeHUD.empty())
             {
                 PIX_EVENT(copy_zbuffer_scope);
-
-                ID3D11Resource* res{};
-                Target->get_base_zb()->GetResource(&res);
-                HW.get_context(cmd_list.context_id)->CopyResource(Target->rt_tempzb->pSurface, res);
-                _RELEASE(res);
+                copy_scene_depth(Target->rt_tempzb);
             }
             dsgraph.r_dsgraph_render_hud();
             // OP22 (28.11 perf): глубину до отрисовки оптики читает только активный проход DOF.
             if (!ps_op22_skip_unused_dof_copy || Target->needs_dof())
             {
                 PIX_EVENT(copy_zbuffer_scope_depth);
-
-                ID3D11Resource* res{};
-                Target->get_base_zb()->GetResource(&res);
-                HW.get_context(cmd_list.context_id)->CopyResource(Target->rt_tempzb_dof->pSurface, res);
-                _RELEASE(res);
+                copy_scene_depth(Target->rt_tempzb_dof);
             }
             dsgraph.r_dsgraph_render_hud_scope_depth();
         }
@@ -439,11 +436,7 @@ void CRender::Render()
 
     {
         PIX_EVENT(copy_zbuffer);
-
-        ID3D11Resource* res{};
-        Target->get_base_zb()->GetResource(&res);
-        HW.get_context(cmd_list.context_id)->CopyResource(Target->rt_zbuffer->pSurface, res);
-        _RELEASE(res);
+        copy_scene_depth(Target->rt_zbuffer);
     }
 
     op22_gpu_mark("gbuffer"); // OP22: небо, геометрия, трава

@@ -58,6 +58,7 @@ public:
     virtual bool OnMouseUp(int mouse_btn);
     virtual void OnFocusReceive();
     virtual void OnFocusLost();
+    virtual void ResetFocus();
     virtual void UpdateFocus(bool = false);
     virtual void CommitFocus(bool = false);
     virtual bool CapturesFocusToo();
@@ -91,6 +92,10 @@ public:
     //убрать/показать окно и его дочерние окна
     virtual void Show(bool status)
     {
+        // OP22 (01.12 upstream): reset focus before hiding a shown window.
+        if (!status && IsShown())
+            ResetFocus();
+
         SetVisible(status);
         Enable(status);
     }

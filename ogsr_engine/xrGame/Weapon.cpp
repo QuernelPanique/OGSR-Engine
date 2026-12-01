@@ -1064,8 +1064,9 @@ void CWeapon::UpdateDof(float& type, const Fvector4& params_type, const bool des
     else
         type += Device.fTimeDelta / dof_transition_time;
 
-    shader_exports.set_dof_params(params_type.x * type, params_type.y * type, params_type.z * type, params_type.w * type);
+    // OP22 (01.12 upstream): при затухании экспортируем ноль до прекращения обновлений DOF.
     clamp(type, 0.f, 1.f);
+    shader_exports.set_dof_params(params_type.x * type, params_type.y * type, params_type.z * type, params_type.w * type);
 }
 
 void CWeapon::UpdateLaser()

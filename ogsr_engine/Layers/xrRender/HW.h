@@ -64,8 +64,8 @@ public:
     }
 
     bool ThisInstanceIsGlobal() const;
-    // OP22 (28.11 perf): ранний вызов блокируется, поздний сохраняет прежний опрос.
-    void WaitOnSwapChain(bool early = false);
+    void WaitOnSwapChain();
+    void OnPresent() { m_swapchain_waited = false; }
 
 private:
     bool b_modern{};
@@ -79,7 +79,7 @@ private:
     ID3D11DeviceContext* d3d_contexts_pool[R__NUM_CONTEXTS]{};
 
     HANDLE m_frameLatencyWaitableObject{};
-    u32 m_earlyWaitFrame{u32(-1)}; // OP22 (28.11 perf): кадр, уже получивший сигнал очереди.
+    bool m_swapchain_waited{}; // OP22 (01.12 upstream): успешное ожидание до следующего Present.
 };
 
 extern ECORE_API CHW HW;

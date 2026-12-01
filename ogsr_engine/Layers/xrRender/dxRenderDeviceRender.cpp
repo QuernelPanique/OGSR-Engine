@@ -199,7 +199,10 @@ void dxRenderDeviceRender::WaitForFrameLatency()
 {
     if (ps_op22_present_wait_early && Resources && RImplementation.Target && HW.pDevice && HW.m_pSwapChain && GetDeviceState() == dsOK &&
         SUCCEEDED(HW.pDevice->GetDeviceRemovedReason()))
-        HW.WaitOnSwapChain(true);
+    {
+        ZoneScopedN("PresentWaitEarly");
+        HW.WaitOnSwapChain();
+    }
 }
 
 // OP22 (29.11 p1): проверяем только готовое устройство с новым запросом AA.
