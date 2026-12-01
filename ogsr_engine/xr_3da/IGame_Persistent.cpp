@@ -9,6 +9,7 @@
 #include "ps_instance.h"
 #include "CustomHUD.h"
 #include "perlin.h"
+#include "../Layers/xrRender/xrRender_console.h"
 
 ENGINE_API IGame_Persistent* g_pGamePersistent = NULL;
 
@@ -128,6 +129,101 @@ void IGame_Persistent::OnGameEnd()
 {
     ObjectPool.clear();
     Render->models_Clear(TRUE);
+}
+
+// OP22 (01.12 ripples): publish the console settings and a dense list of live events once per frame.
+bool IGame_Persistent::Op22PuddleRippleEnabled(PuddleRippleSource source) const
+{
+    return (m_puddle_ripple_sources.load(std::memory_order_relaxed) & (1u << static_cast<u32>(source))) != 0;
+}
+
+void IGame_Persistent::Op22ExpirePuddleRipples(float now)
+{
+    constexpr u32 capacity = PuddleRippleFrame::capacity;
+    u32 live = 0;
+    for (u32 i = 0; i < m_puddle_ripple_count; ++i)
+    {
+        const auto& ripple = m_puddle_ripples[(m_puddle_ripple_head + i) % capacity];
+        const float age = now - ripple.position.w;
+        if (age >= 0.f && age < ripple.params.w)
+        {
+            if (live != i)
+                m_puddle_ripples[(m_puddle_ripple_head + live) % capacity] = ripple;
+            ++live;
+        }
+    }
+    m_puddle_ripple_count = live;
+}
+
+void IGame_Persistent::Op22AddPuddleRipple(PuddleRippleSource source, const Fvector& position, float radius, float speed, float lifetime, float strength)
+{
+    if (!Op22PuddleRippleEnabled(source))
+        return;
+
+    const std::lock_guard lock(m_puddle_ripple_mutex);
+    strength *= m_puddle_ripple_config[static_cast<int>(source)];
+    constexpr float max_distance = 60.f;
+    if (!(m_puddle_ripple_config.x > 0.f && strength > 0.f && radius > 0.f &&
+          position.distance_to_sqr(m_puddle_ripple_camera) <= max_distance * max_distance))
+        return;
+
+    const float now = Device.fTimeGlobal; // Same frame clock as timers.x.
+    constexpr u32 capacity = PuddleRippleFrame::capacity;
+    if (m_puddle_ripple_count == capacity)
+        Op22ExpirePuddleRipples(now);
+    const u32 slot = (m_puddle_ripple_head + m_puddle_ripple_count) % capacity;
+    m_puddle_ripples[slot] = {{position.x, position.y, position.z, now}, {std::min(strength, 1.f), radius, speed, lifetime}};
+    if (m_puddle_ripple_count == capacity)
+        m_puddle_ripple_head = (m_puddle_ripple_head + 1) % capacity;
+    else
+        ++m_puddle_ripple_count;
+}
+
+void IGame_Persistent::Op22PreparePuddleRipples()
+{
+    const Fvector4 config = ps_op22_puddle_ripples;
+    const bool enabled = config.x > 0.f;
+    if (!enabled && !(m_puddle_ripple_frame.setup.y > 0.f))
+        return;
+
+    const std::lock_guard lock(m_puddle_ripple_mutex);
+    m_puddle_ripple_frame = {};
+    m_puddle_ripple_config = config;
+
+    u32 sources = 0;
+    if (enabled)
+    {
+        for (int i = 1; i < 4; ++i)
+            if (config[i] > 0.f)
+                sources |= 1u << i;
+    }
+    m_puddle_ripple_sources.store(sources, std::memory_order_relaxed);
+
+    if (!enabled)
+    {
+        m_puddle_ripple_head = 0;
+        m_puddle_ripple_count = 0;
+        return;
+    }
+
+    m_puddle_ripple_camera = Device.vCameraPosition;
+    Op22ExpirePuddleRipples(Device.fTimeGlobal);
+    for (u32 i = 0; i < m_puddle_ripple_count; ++i)
+    {
+        const auto& ripple = m_puddle_ripples[(m_puddle_ripple_head + i) % PuddleRippleFrame::capacity];
+        m_puddle_ripple_frame.positions[i] = ripple.position;
+        m_puddle_ripple_frame.params[i] = ripple.params;
+    }
+    m_puddle_ripple_frame.setup.set(static_cast<float>(m_puddle_ripple_count), config.x, 0.f, 0.f);
+}
+
+void IGame_Persistent::Op22ClearPuddleRipples()
+{
+    const std::lock_guard lock(m_puddle_ripple_mutex);
+    m_puddle_ripple_head = 0;
+    m_puddle_ripple_count = 0;
+    m_puddle_ripple_config = {};
+    m_puddle_ripple_sources.store(0, std::memory_order_relaxed);
 }
 
 void IGame_Persistent::OnFrame()

@@ -13,6 +13,7 @@
 #include "inventory.h" // OP22
 #include "game_object_space.h"
 #include "script_game_object.h"
+#include "CharacterPhysicsSupport.h" // OP22 (01.12 ripples): read ground contact and horizontal velocity.
 
 CStepManager::CStepManager() {}
 
@@ -165,6 +166,29 @@ void CStepManager::update()
                     if (actor == Level().CurrentViewEntity())
                         if (CHudItem* hi = smart_cast<CHudItem*>(actor->inventory().ActiveItem()))
                             hi->op22_HudStep(int(i), m_step_info.params.step[i].power);
+                }
+
+                // OP22 (01.12 ripples): take XZ from the stepping foot and Y from the grounded object.
+                constexpr auto source = IGame_Persistent::PuddleRippleSource::Step;
+                if (g_pGamePersistent->Op22PuddleRippleEnabled(source))
+                {
+                    if (auto* physics = m_object->character_physics_support())
+                    {
+                        auto* movement = physics->movement();
+                        if (movement->Environment() == CPHMovementControl::peOnGround)
+                        {
+                            Fvector position = m_object->Position();
+                            if (m_foot_bones[i] != BI_NONE)
+                            {
+                                const Fvector foot = get_foot_position(ELegType(i));
+                                position.x = foot.x;
+                                position.z = foot.z;
+                            }
+                            const Fvector& velocity = movement->GetVelocity();
+                            const float run = std::min(_sqrt(_sqr(velocity.x) + _sqr(velocity.z)) / 4.f, 1.f);
+                            g_pGamePersistent->Op22AddPuddleRipple(source, position, 0.8f + 0.4f * run, 0.6f, 1.5f, 0.5f + 0.5f * run);
+                        }
+                    }
                 }
             }
 

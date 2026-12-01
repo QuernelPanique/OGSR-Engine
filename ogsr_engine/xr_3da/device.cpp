@@ -393,6 +393,9 @@ void CRenderDevice::on_idle()
 
         const auto op22_camera_start = op22_profile.now(op22_profile.detailed);
         OnCameraUpdated(false);
+        // OP22 (01.12 ripples): publish before rendering or launching the frame's workers.
+        if (g_pGamePersistent)
+            g_pGamePersistent->Op22PreparePuddleRipples();
         op22_profile.sample.camera = op22_profile.since(op22_camera_start);
         if (op22_profile.detailed)
             op22_profile.sample.turn = rad2deg(acosf(std::clamp(op22_previous_direction.dotproduct(vCameraDirection), -1.f, 1.f)));

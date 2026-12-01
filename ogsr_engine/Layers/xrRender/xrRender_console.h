@@ -190,6 +190,7 @@ extern Fvector4 ps_ssfx_sss, ps_ssfx_sss_quality;
 extern int ps_op22_ssfx_sss;
 extern int ps_op22_ssfx_tiles; // OP22 (28.11)
 extern int ps_op22_terrain_height;
+extern Fvector4 ps_op22_puddle_ripples; // OP22 (01.12 ripples): overall, steps, bullets, explosions.
 extern int ps_op22_ssfx_sss_ext; // OP22 (SSS 23): экранные тени от ламп
 // OP22 (28.11 perf): переключатели ожидания кадра, сэмплеров, частиц, FSR3 и копии глубины.
 extern int ps_op22_present_wait_early, ps_op22_upscale_mipbias, ps_op22_particles_opt, ps_op22_fsr3_reactive, ps_op22_skip_unused_dof_copy;

@@ -3,6 +3,7 @@
 #include "xrRender_console.h"
 #include "dxRenderDeviceRender.h"
 #include <..\NVIDIA_DLSS\DLSS\include\nvsdk_ngx.h>
+#include <limits>
 
 u32 r2_SmapCascade0Size{2048}, /*r2_SmapCascade1Size{1536},*/ r2_SmapCascade2Size{1024};
 constexpr xr_token CascadesSmapSizeToken[]{// {"512x512", 512},
@@ -299,6 +300,7 @@ static int ps_op22_aa_auto_apply = 1; // OP22 (29.11 p1): применяем р�
 int ps_op22_aa_ldr_input = 0, ps_op22_cas_direct = 0, ps_op22_scope_depth_lazy = 0;
 static int aa_ldr_input_requested = 0;
 int ps_op22_terrain_height = 0; // OP22: 1 - параллакс земли берёт высоту из альфы _bump# деталей (у цветных текстур ОП альфа = 255 - плоско), нужен перезапуск
+Fvector4 ps_op22_puddle_ripples{}; // OP22 (01.12 ripples): default off.
 int ps_op22_ssfx_sss = 0; // OP22 (SSS 23): 1 - экранные тени солнца отдельным проходом SSS 22 (учёт прошлого кадра, размытие), нужен перезапуск
 Fvector4 ps_ssfx_sss{1.0f, 1.0f, 1.0f, 0.0f}; // Dir Len, Omni Len, Grass shadows, -
 Fvector4 ps_ssfx_sss_quality{12.0f, 4.0f, 1.0f, 0.0f}; // Dir Samples (перезапуск), Omni Samples, Dir Enable, -
@@ -1186,6 +1188,8 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "op22_ssfx_glass", &ps_op22_ssfx_glass, 0, 1);
     CMD4(CCC_Integer, "op22_ssfx_sss", &ps_op22_ssfx_sss, 0, 1);
     CMD4(CCC_Integer, "op22_terrain_height", &ps_op22_terrain_height, 0, 1);
+    // OP22 (01.12 ripples): save as a standard Fvector4 console command.
+    CMD4(CCC_Vector4, "op22_puddle_ripples", &ps_op22_puddle_ripples, (Fvector4{}), (Fvector4{(std::numeric_limits<float>::max)(), 1.f, 1.f, 1.f}));
     CMD4(CCC_Integer, "op22_ssfx_sss_ext", &ps_op22_ssfx_sss_ext, 0, 1);
     CMD4(CCC_Integer, "op22_gpu_stats", &ps_op22_gpu_stats, 0, 1);
     CMD4(CCC_Integer, "op22_tex_async", &ps_op22_tex_async, 0, 1); // OP22 (29.11 gamma): применяется для следующих новых текстур.

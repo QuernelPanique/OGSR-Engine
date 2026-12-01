@@ -196,6 +196,32 @@ static class cl_times final : public R_constant_setup
     }
 } binder_times;
 
+// OP22 (01.12 ripples): the standard array setter uses the reflected offset and float4 stride.
+static class cl_op22_ripple_array final : public R_constant_setup
+{
+    const bool parameters;
+
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        static constexpr IGame_Persistent::PuddleRippleFrame empty{};
+        const auto& frame = g_pGamePersistent ? g_pGamePersistent->Op22PuddleRipples() : empty;
+        const auto& values = parameters ? frame.params : frame.positions;
+        for (u32 i = 0; i < frame.capacity; ++i)
+            cmd_list.set_ca(C, i, values[i]);
+    }
+
+public:
+    explicit cl_op22_ripple_array(bool parameters) : parameters(parameters) {}
+} binder_op22_ripples{false}, binder_op22_ripples_p{true};
+
+static class cl_op22_ripple_setup final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        cmd_list.set_c(C, g_pGamePersistent ? g_pGamePersistent->Op22PuddleRipples().setup : Fvector4{});
+    }
+} binder_op22_ripples_setup;
+
 // eye-params
 static class cl_eye_P final : public R_constant_setup
 {
@@ -896,6 +922,11 @@ void CBlender_Compile::SetMapping() const
 
     // time
     r_Constant("timers", &binder_times);
+
+    // OP22 (01.12 ripples): opt in through HLSL reflection.
+    r_Constant("op22_ripples", &binder_op22_ripples);
+    r_Constant("op22_ripples_p", &binder_op22_ripples_p);
+    r_Constant("op22_ripples_setup", &binder_op22_ripples_setup);
 
     // eye-params
     r_Constant("eye_position", &binder_eye_P);

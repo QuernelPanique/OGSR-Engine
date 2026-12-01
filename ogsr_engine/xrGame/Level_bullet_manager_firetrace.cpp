@@ -279,6 +279,9 @@ void CBulletManager::StaticObjectHit(CBulletManager::_event& E)
     //	Fvector hit_normal;
     FireShotmark(&E.bullet, E.bullet.dir, E.point, E.R, E.tgt_material, E.normal,
                  (E.bullet.hit_type == ALife::eHitTypeFireWound || E.bullet.hit_type == ALife::eHitTypeWound || E.bullet.hit_type == ALife::eHitTypeWound_2));
+    // OP22 (01.12 ripples): only upward-facing static hits can disturb ground puddles.
+    if (E.normal.y > 0.8f)
+        g_pGamePersistent->Op22AddPuddleRipple(IGame_Persistent::PuddleRippleSource::Bullet, E.point, 0.6f, 0.8f, 1.2f);
     //	ObjectHit	(&E.bullet,					E.point, E.R, E.tgt_material, hit_normal);
 }
 

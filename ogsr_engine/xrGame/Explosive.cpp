@@ -334,6 +334,20 @@ void CExplosive::Explode()
 
     g_pGamePersistent->GrassBendersAddExplosion(cast_game_object()->ID(), pos, {0, -99, 0}, 1.33f, ps_ssfx_int_grass_params_2.y, ps_ssfx_int_grass_params_2.x, m_fBlastRadius * 2.0f);
 
+    // OP22 (01.12 ripples): project the blast onto static ground within reach of its wave.
+    constexpr auto source = IGame_Persistent::PuddleRippleSource::Explosion;
+    if (g_pGamePersistent->Op22PuddleRippleEnabled(source))
+    {
+        const float radius = std::min(m_fBlastRadius, 6.f);
+        const Fvector down{0.f, -1.f, 0.f};
+        collide::rq_result ground;
+        if (radius > 0.f && Level().ObjectSpace.RayPick(pos, down, radius, collide::rqtStatic, ground, nullptr))
+        {
+            const Fvector center{pos.x, pos.y - ground.range, pos.z};
+            g_pGamePersistent->Op22AddPuddleRipple(source, center, radius, 3.f, 2.5f);
+        }
+    }
+
     //	Msg("---------CExplosive Explode [%d] frame[%d]",cast_game_object()->ID(), Device.dwFrame);
     OnBeforeExplosion();
     //играем звук взрыва

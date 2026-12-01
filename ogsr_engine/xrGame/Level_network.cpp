@@ -93,6 +93,7 @@ void CLevel::remove_objects()
     }
 
     g_pGamePersistent->destroy_particles(false);
+    g_pGamePersistent->Op22ClearPuddleRipples(); // OP22 (01.12 ripples): also covers quickload on the same level.
     ::Sound->stop_emitters();
 
     g_ScriptVars.clear();

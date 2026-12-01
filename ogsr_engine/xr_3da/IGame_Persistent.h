@@ -4,6 +4,8 @@
 #include "IGame_ObjectPool.h"
 #include "Render.h"
 #include "../xrCDB/ISpatial.h"
+#include <atomic>
+#include <mutex>
 
 class IRenderVisual;
 class IMainMenu;
@@ -73,6 +75,23 @@ public:
     void GrassBendersReset(const size_t idx);
     static void GrassBendersSet(const size_t idx, const u32 id, const Fvector& position, const Fvector3& dir, const float fade, const float speed, const float intensity, const float radius, const GrassBenders_Anim anim, const bool resetTime);
 
+    // OP22 (01.12 ripples): source indices match the y/z/w console components.
+    enum class PuddleRippleSource : u32 { Step = 1, Bullet, Explosion };
+
+    struct PuddleRippleFrame
+    {
+        static constexpr u32 capacity = 16;
+        Fvector4 positions[capacity]{};
+        Fvector4 params[capacity]{};
+        Fvector4 setup{};
+    };
+
+    bool Op22PuddleRippleEnabled(PuddleRippleSource source) const;
+    void Op22AddPuddleRipple(PuddleRippleSource source, const Fvector& position, float radius, float speed, float lifetime, float strength = 1.f);
+    void Op22PreparePuddleRipples();
+    void Op22ClearPuddleRipples();
+    const PuddleRippleFrame& Op22PuddleRipples() const { return m_puddle_ripple_frame; }
+
     CPerlinNoise1D* PerlinNoise1D{};
 
     static bool IsActorInHideout();
@@ -124,6 +143,22 @@ public:
 
 private:
     CEnvironment* pEnvironment{};
+
+    // OP22 (01.12 ripples): producers share the ring; binders only read the published frame.
+    struct PuddleRipple
+    {
+        Fvector4 position;
+        Fvector4 params;
+    };
+    std::mutex m_puddle_ripple_mutex;
+    std::atomic<u32> m_puddle_ripple_sources{};
+    PuddleRipple m_puddle_ripples[PuddleRippleFrame::capacity]{};
+    u32 m_puddle_ripple_head{};
+    u32 m_puddle_ripple_count{};
+    Fvector m_puddle_ripple_camera{};
+    Fvector4 m_puddle_ripple_config{};
+    PuddleRippleFrame m_puddle_ripple_frame{};
+    void Op22ExpirePuddleRipples(float now);
 
     void ProcessParticlesCreate();
 };
