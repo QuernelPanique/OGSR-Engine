@@ -125,6 +125,7 @@ ENGINE_API BOOL g_bRendering = FALSE;
 
 extern ENGINE_API float psHUD_FOV;
 ENGINE_API int g_op22_scope3d = 0; // OP22 (02.12 scope3d) Shared by xrGame and R4.
+ENGINE_API float g_op22_scope3d_hudfov = 18.f, g_op22_scope3d_eye = 0.06f; // OP22 (02.12 scope3d v2) Degrees and meters.
 
 u32 g_dwFPSlimit{};
 
@@ -274,14 +275,22 @@ void CRenderDevice::OnCameraUpdated(bool from_actor)
     ::Render->SetCacheXformOld(mView_old, mProject_old);
 
     mView_hud.build_camera_dir(Fvector{}, vCameraDirection, vCameraTop);
-    mProject_hud.build_projection(deg2rad(psHUD_FOV <= 1.f ? psHUD_FOV * Device.fFOV : psHUD_FOV), fASPECT, HUD_VIEWPORT_NEAR,
+    mProject_hud.build_projection(deg2rad(GetHudFovDegrees()), fASPECT, HUD_VIEWPORT_NEAR, // OP22 (02.12 scope3d v2)
                                   g_pGamePersistent->Environment().CurrentEnv->far_plane);
     mFullTransform_hud.mul(mProject_hud, mView_hud);
 
     mView_hud2.set(mView);
-    mProject_hud2.build_projection(deg2rad(psHUD_FOV <= 1.f ? psHUD_FOV * Device.fFOV : psHUD_FOV), fASPECT, HUD_VIEWPORT_NEAR,
+    mProject_hud2.build_projection(deg2rad(GetHudFovDegrees()), fASPECT, HUD_VIEWPORT_NEAR, // OP22 (02.12 scope3d v2)
                                    g_pGamePersistent->Environment().CurrentEnv->far_plane);
     mFullTransform_hud2.mul(mProject_hud2, mView_hud2);
+}
+
+// OP22 (02.12 scope3d v2) An absolute pilot value below one degree still means degrees.
+float CRenderDevice::GetHudFovDegrees() const
+{
+    if (g_op22_scope3d && op22_scope3d_absolute_hud_fov)
+        return psHUD_FOV;
+    return psHUD_FOV <= 1.f ? psHUD_FOV * fFOV : psHUD_FOV;
 }
 
 struct _SoundProcessor : public pureFrame

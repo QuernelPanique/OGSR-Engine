@@ -67,6 +67,9 @@ public:
     // The renderer publishes the mask's frame after the depth-tested pass.
     const IRenderVisual* op22_scope3d_visual{};
     Fvector4 op22_scope3d_center{}, op22_scope3d_right{}, op22_scope3d_down{};
+    Fvector4 op22_scope3d_reticle{}; // OP22 (02.12 scope3d v2) Axis NDC, then cosine and sine in display space.
+    float op22_scope3d_blend{}; // OP22 (02.12 scope3d v2) Peripheral effect during the ADS transition.
+    bool op22_scope3d_absolute_hud_fov{}; // OP22 (02.12 scope3d v2) The pilot's HUD FOV is already in degrees.
     u32 op22_scope3d_frame{u32(-1)};
 
     Fmatrix mView{};
@@ -266,6 +269,7 @@ public:
     bool on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result);
 
     void OnCameraUpdated(bool from_actor);
+    float GetHudFovDegrees() const; // OP22 (02.12 scope3d v2)
 
 private:
     void message_loop();
@@ -278,6 +282,7 @@ public:
 
 extern ENGINE_API CRenderDevice Device;
 extern ENGINE_API int g_op22_scope3d; // OP22 (02.12 scope3d) Runtime pilot switch.
+extern ENGINE_API float g_op22_scope3d_hudfov, g_op22_scope3d_eye; // OP22 (02.12 scope3d v2)
 
 extern ENGINE_API xr_list<fastdelegate::FastDelegate<bool()>> g_loading_events;
 

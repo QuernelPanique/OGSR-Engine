@@ -278,9 +278,16 @@ void CActor::cam_Update(float dt, float fFOV)
             return;
     */
 
+    // OP22 (02.12 scope3d v2) ADS already supplies a blended FOV. Retire any 2D composite queued by the previous UI frame.
+    const auto* weapon = g_op22_scope3d && eacFirstEye == cam_active ? smart_cast<CWeapon*>(inventory().ActiveItem()) : nullptr;
+    const bool scope3d = weapon && weapon->op22_Scope3DEligible();
+
     // HUD FOV Update --#SM+#--
     if (this == Level().CurrentControlEntity())
     {
+        Device.op22_scope3d_absolute_hud_fov = scope3d; // OP22 (02.12 scope3d v2)
+        if (scope3d) // OP22 (02.12 scope3d v2)
+            Device.op22_scope2d.w = 0.f;
         auto pItem = smart_cast<CHudItem*>(inventory().ActiveItem());
         auto pDet = smart_cast<CHudItem*>(inventory().ItemFromSlot(DETECTOR_SLOT));
         if (eacFirstEye == cam_active)
@@ -481,7 +488,7 @@ void CActor::cam_Update(float dt, float fFOV)
 
     // if (psActorFlags.test(AF_PSP)) // всегда true
     {
-        Cameras().UpdateFromCamera(C);
+        Cameras().UpdateFromCamera(C, scope3d); // OP22 (02.12 scope3d v2)
     }
     // else
     //{
@@ -493,7 +500,7 @@ void CActor::cam_Update(float dt, float fFOV)
 
     if (Level().CurrentEntity() == this)
     {
-        Level().Cameras().UpdateFromCamera(C); // Level().Cameras() работает в режиме m_bAutoApply
+        Level().Cameras().UpdateFromCamera(C, scope3d); // OP22 (02.12 scope3d v2) m_bAutoApply
 
         bool demo = !!Level().Cameras().GetCamEffector(cefDemo); // в режиме демо рекорда камер ГГ должна устанавливать только эффекты
 

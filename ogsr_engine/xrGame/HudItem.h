@@ -143,6 +143,7 @@ public:
     bool TryPlayAnimIdle();
     virtual bool IsZoomed() const { return false; }
     float op22_ZoomFactor() const { return m_fZoomRotationFactor; } // OP22: 0..1 - насколько худ в прицеливании
+    float op22_NextZoomRotationFactor() const; // OP22 (02.12 scope3d v2) Camera update precedes the HUD update.
     // virtual void	PlayAnimBore		();
     virtual void PlayAnimIdleMoving();
     virtual void PlayAnimIdleMovingSlow();
@@ -281,6 +282,7 @@ public:
     float GetLastHudFov() const { return m_nearwall_last_hud_fov; }
 
 protected:
+    float UpdateHudFov(bool force_hip_fov); // OP22 (02.12 scope3d v2) Reuse the usual near-wall calculation.
     enum CollisionWeaponType : size_t
     {
         CWeaponBase,

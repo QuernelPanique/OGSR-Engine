@@ -109,7 +109,8 @@ protected:
     void OnEffectorAdded(SBaseEffector* e);
     void OnEffectorReleased(SBaseEffector* e);
 
-    void Update(const Fvector& P, const Fvector& D, const Fvector& N, float fFOV_Dest, float fASPECT_Dest, float fFAR_Dest, u32 flags);
+    // OP22 (02.12 scope3d v2) A caller can supply a FOV that already follows its own interpolation.
+    void Update(const Fvector& P, const Fvector& D, const Fvector& N, float fFOV_Dest, float fASPECT_Dest, float fFAR_Dest, u32 flags, bool direct_fov);
 
 public:
 #ifdef DEBUG
@@ -145,7 +146,7 @@ public:
     IC void camera_Matrix(Fmatrix& M) { M.set(m_cam_info.r, m_cam_info.n, m_cam_info.d, m_cam_info.p); }
     inline void SetVPNear(const float val) { m_cam_info.fNear = val; }
 
-    void UpdateFromCamera(const CCameraBase* C);
+    void UpdateFromCamera(const CCameraBase* C, bool direct_fov = false); // OP22 (02.12 scope3d v2)
 
     void ApplyDevice(bool effectOnly = false);
     template<typename T> //чтобы передача в ApplyDevice чисел и всего кроме bool выдавала ошибку сборки

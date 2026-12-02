@@ -1390,6 +1390,15 @@ void CHudItem::UpdateInertion(Fmatrix& trans)
     }
 }
 
+// OP22 (02.12 scope3d v2) Sample the usual ADS step for the camera and the HUD pose.
+float CHudItem::op22_NextZoomRotationFactor() const
+{
+    const float step = Device.fTimeDelta / m_fZoomRotateTime * 2.f;
+    float blend = m_fZoomRotationFactor + (IsZoomed() ? step : -step);
+    clamp(blend, 0.f, 1.f);
+    return blend;
+}
+
 // Обновление координат текущего худа
 void CHudItem::UpdateHudAdditional(Fmatrix& trans, const bool need_update_collision)
 {
@@ -1406,7 +1415,22 @@ void CHudItem::UpdateHudAdditional(Fmatrix& trans, const bool need_update_collis
     Fvector zr_offs = hi->m_measures.m_hands_offset[hud_item_measures::m_hands_offset_pos][idx];
     Fvector zr_rot = hi->m_measures.m_hands_offset[hud_item_measures::m_hands_offset_rot][idx];
 
+    // OP22 (02.12 scope3d v2) Blend the pilot pose with the same factor as both projections.
+    const auto* weapon = g_op22_scope3d && hi->m_op22_scope3d_lens ? smart_cast<CWeapon*>(this) : nullptr;
+    if (weapon && weapon->op22_Scope3DEligible())
+    {
+        m_fZoomRotationFactor = op22_NextZoomRotationFactor();
+        const auto hip = hud_item_measures::m_hands_offset_type_normal;
+        const auto aim = hud_item_measures::m_hands_offset_type_aim_scope;
+        const auto& offsets = hi->m_measures.m_hands_offset;
+        current_difference[0].lerp(offsets[hud_item_measures::m_hands_offset_pos][hip],
+            offsets[hud_item_measures::m_hands_offset_pos][aim], m_fZoomRotationFactor);
+        current_difference[1].lerp(offsets[hud_item_measures::m_hands_offset_rot][hip],
+            offsets[hud_item_measures::m_hands_offset_rot][aim], m_fZoomRotationFactor);
+        summary_offset.add(current_difference[0]);
+    }
     //============= Поворот ствола во время аима =============//
+    else // OP22 (02.12 scope3d v2)
     {
         const float factor = Device.fTimeDelta / m_fZoomRotateTime;
 
@@ -1785,7 +1809,10 @@ void CHudItem::UpdateHudAdditional(Fmatrix& trans, const bool need_update_collis
         op22_TraceWrite(trans, op22_offs, op22_rot, iMovingState);
 }
 
-float CHudItem::GetHudFov()
+float CHudItem::GetHudFov() { return UpdateHudFov(false); } // OP22 (02.12 scope3d v2)
+
+// OP22 (02.12 scope3d v2) The pilot blends from the hip projection, including its near-wall adjustment.
+float CHudItem::UpdateHudFov(bool force_hip_fov)
 {
     // Рассчитываем HUD FOV от бедра (с учётом упирания в стены)
     if (m_nearwall_on)
@@ -1801,8 +1828,8 @@ float CHudItem::GetHudFov()
         float src = m_nearwall_speed_mod * Device.fTimeDelta;
         clamp(src, 0.f, 1.f);
 
-        const float fTrgFov = (IsZoomed() ? m_nearwall_target_aim_hud_fov : m_nearwall_target_hud_fov) +
-            fDistanceMod * ((m_base_fov > 0.0f ? m_base_fov : psHUD_FOV_def) - (IsZoomed() ? m_nearwall_target_aim_hud_fov : m_nearwall_target_hud_fov));
+        const float near_fov = !force_hip_fov && IsZoomed() ? m_nearwall_target_aim_hud_fov : m_nearwall_target_hud_fov; // OP22 (02.12 scope3d v2)
+        const float fTrgFov = near_fov + fDistanceMod * ((m_base_fov > 0.0f ? m_base_fov : psHUD_FOV_def) - near_fov); // OP22 (02.12 scope3d v2)
         m_nearwall_last_hud_fov = m_nearwall_last_hud_fov * (1 - src) + fTrgFov * src;
     }
 
@@ -2123,12 +2150,10 @@ void CHudItem::GetBoneOffsetPosDir(const shared_str& bone_name, Fvector& dest_po
     HudItemData()->m_item_transform.transform_dir(dest_dir);
 }
 
-extern ENGINE_API float psHUD_FOV;
-
 void CHudItem::CorrectDirFromWorldToHud(Fvector& worldPos)
 {
     Fmatrix hud_project;
-    hud_project.build_projection(deg2rad(psHUD_FOV <= 1.f ? psHUD_FOV * Device.fFOV : psHUD_FOV), Device.fASPECT, HUD_VIEWPORT_NEAR,
+    hud_project.build_projection(deg2rad(Device.GetHudFovDegrees()), Device.fASPECT, HUD_VIEWPORT_NEAR, // OP22 (02.12 scope3d v2)
                                  g_pGamePersistent->Environment().CurrentEnv->far_plane);
 
     Device.mView.transform_dir(worldPos);

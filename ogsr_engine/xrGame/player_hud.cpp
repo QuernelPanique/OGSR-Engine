@@ -20,6 +20,9 @@ int g_op22_hud_blend = 1;
 
 namespace
 {
+// OP22 (02.12 scope3d v2) Report B's bind-space axis, from the ocular disk toward the objective.
+constexpr Fvector op22_scope3d_axis{0.f, -0.017452f, 0.999848f};
+
 enum
 {
     op22bIdle,
@@ -315,6 +318,19 @@ void attachable_hud_item::update(bool bForce)
         op22_hud_filter_bones(ka->dcast_PKinematics(), m_op22_filter, m_parent_hud_item ? m_parent_hud_item->op22_HudPoseWeight() : 1.f);
     }
 
+    // OP22 (02.12 scope3d v2) Add eye relief to the blended pose in the animated scope's direction.
+    if (g_op22_scope3d && g_op22_scope3d_eye > 0.f && m_op22_scope3d_lens)
+    {
+        const auto* weapon = smart_cast<CWeapon*>(m_parent_hud_item);
+        if (weapon && weapon->op22_Scope3DEligible())
+        {
+            Fvector axis;
+            m_model->LL_GetTransform_R(m_op22_scope3d_bone).transform_dir(axis, op22_scope3d_axis);
+            m_item_transform.transform_dir(axis);
+            m_item_transform.c.mad(axis.normalize_safe(), g_op22_scope3d_eye * weapon->GetZRotatingFactor());
+        }
+    }
+
     // OP22: камера за действием - по основному предмету, раз в кадр
     if (m_attach_place_idx == 0 && m_parent_hud_item)
     {
@@ -406,22 +422,49 @@ bool attachable_hud_item::need_renderable() { return m_parent_hud_item->need_ren
 
 void attachable_hud_item::render(u32 context_id, IRenderable* root)
 {
-    // OP22 (02.12 scope3d) Submit the disk with the same skinning and HUD transform as the G-buffer.
+    // OP22 (02.12 scope3d v2) Project the current disk and optical axis using the same HUD transform as the G-buffer.
     if (g_op22_scope3d && m_op22_scope3d_lens)
     {
         auto* weapon = smart_cast<CWeapon*>(m_parent_hud_item);
-        if (weapon && weapon->op22_Scope3DActive())
+        if (weapon && weapon->GetZRotatingFactor() > 0.f && weapon->op22_Scope3DEligible())
         {
             Fmatrix mesh, clip;
             mesh.mul_43(m_item_transform, m_model->LL_GetTransform_R(m_op22_scope3d_bone));
             clip.mul(Device.mFullTransform_hud, mesh);
-            // Report B gives the disk in bind-model coordinates. Directions have w=0.
+            constexpr Fvector center{0.000616f, 0.034210f, 0.037248f};
             constexpr float radius = 0.00880f;
-            clip.transform(Device.op22_scope3d_center, Fvector4{0.000616f, 0.034210f, 0.037248f, 1.f});
-            clip.transform(Device.op22_scope3d_right, Fvector4{radius, 0.f, 0.f, 0.f});
-            clip.transform(Device.op22_scope3d_down, Fvector4{0.f, -0.999848f * radius, -0.017452f * radius, 0.f});
-            if (Device.op22_scope3d_center.w > _abs(Device.op22_scope3d_right.w) + _abs(Device.op22_scope3d_down.w) + EPS)
+            auto& clip_center = Device.op22_scope3d_center;
+            auto& clip_right = Device.op22_scope3d_right;
+            auto& clip_down = Device.op22_scope3d_down;
+            clip.transform(clip_center, Fvector4{center.x, center.y, center.z, 1.f});
+            clip.transform(clip_right, Fvector4{radius, 0.f, 0.f, 0.f});
+            clip.transform(clip_down, Fvector4{0.f, -op22_scope3d_axis.z * radius, op22_scope3d_axis.y * radius, 0.f});
+
+            // Conservatively reject coverage outside the clip volume, allowing for raster jitter.
+            const float depth_extent = _abs(clip_right.w) + _abs(clip_down.w);
+            const float clip_extent = (clip_center.w + depth_extent) * 1.01f;
+            if (clip_center.w > depth_extent + EPS && clip_center.z + _abs(clip_right.z) + _abs(clip_down.z) >= 0.f &&
+                _abs(clip_center.x) <= clip_extent + _abs(clip_right.x) + _abs(clip_down.x) &&
+                _abs(clip_center.y) <= clip_extent + _abs(clip_right.y) + _abs(clip_down.y))
+            {
+                Fvector far_point;
+                far_point.mad(center, op22_scope3d_axis, 1000.f);
+                Fvector4 far_clip;
+                clip.transform(far_clip, Fvector4{far_point.x, far_point.y, far_point.z, 1.f});
+                const float center_x = clip_center.x / clip_center.w;
+                const float center_y = clip_center.y / clip_center.w;
+                Fvector2 right_screen{(clip_right.x - center_x * clip_right.w) * float(Device.dwWidth),
+                    -(clip_right.y - center_y * clip_right.w) * float(Device.dwHeight)};
+                const float length = right_screen.magnitude();
+                if (length > EPS)
+                    right_screen.div(length);
+                else
+                    right_screen.set(1.f, 0.f);
+                Device.op22_scope3d_reticle.set(far_clip.w > EPS ? far_clip.x / far_clip.w : center_x,
+                    far_clip.w > EPS ? far_clip.y / far_clip.w : center_y, right_screen.x, right_screen.y);
+                Device.op22_scope3d_blend = weapon->GetZRotatingFactor();
                 Device.op22_scope3d_visual = m_op22_scope3d_lens;
+            }
         }
     }
     ::Render->add_Visual(context_id, root, m_model->dcast_RenderVisual(), m_item_transform);

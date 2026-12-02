@@ -60,8 +60,8 @@ public:
     virtual void render_hud_mode(u32 context_id, IRenderable* root) override;
     virtual void OnDrawUI();
     virtual bool need_renderable();
-    bool op22_Scope3DActive() const; // OP22 (02.12 scope3d) Visual-only ADS mode.
-    bool op22_Scope3DEligible() const; // OP22 (02.12 scope3d) Pilot pose during the ADS blend.
+    bool op22_Scope3DEligible() const; // OP22 (02.12 scope3d v2) Entry, full ADS and exit blend.
+    float op22_Scope3DZoomFactor() const; // OP22 (02.12 scope3d v2) Zoom endpoint for the camera blend.
 
     virtual void OnH_B_Chield();
     virtual void OnH_A_Chield();
@@ -235,6 +235,7 @@ protected:
     bool m_bZoomEnabled;
     //текущий фактор приближения
     float m_fZoomFactor;
+    float m_op22_scope3d_zoom_out_factor{}; // OP22 (02.12 scope3d v2) OnZoomOut resets the stock factor.
     //текстура для снайперского прицела, в режиме приближения
     CUIWindow* m_UIScope;
     // OP22 (26.11): «живой» 2D-прицел (op22_scope_live): корпус с тенью окуляра (<сетка>_open_body) и стекло с сеткой

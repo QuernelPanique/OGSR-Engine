@@ -1234,13 +1234,10 @@ void CWeapon::render_hud_mode(u32 context_id, IRenderable* root)
     inherited::render_hud_mode(context_id, root);
 }
 
-// OP22 (02.12 scope3d) Keep the camera and firing on the normal scope texture path.
-bool CWeapon::op22_Scope3DActive() const { return op22_Scope3DEligible() && !IsRotatingToZoom(); }
-
-// OP22 (02.12 scope3d) Eligible from the start of ADS, so the HUD blends into the eye pose instead of snapping.
+// OP22 (02.12 scope3d v2) Retain the pilot through both directions of the ADS blend.
 bool CWeapon::op22_Scope3DEligible() const
 {
-    if (!g_op22_scope3d || !IsZoomed() || !IsScopeAttached() || IsGrenadeMode())
+    if (!g_op22_scope3d || (!IsZoomed() && !IsRotatingFromZoom()) || !IsScopeAttached() || IsGrenadeMode())
         return false;
 
     const auto* hud = HudItemData();
@@ -1261,9 +1258,19 @@ bool CWeapon::op22_Scope3DEligible() const
         const_cast<CWeapon*>(this)->UseScopeTexture();
 }
 
+// OP22 (02.12 scope3d v2) Use the last optical zoom on exit after the stock factor is reset.
+float CWeapon::op22_Scope3DZoomFactor() const
+{
+    if (IsZoomed())
+        return GetZoomFactor();
+    if (m_op22_scope3d_zoom_out_factor > 0.f)
+        return m_op22_scope3d_zoom_out_factor;
+    return m_fScopeZoomFactor;
+}
+
 bool CWeapon::need_renderable()
 {
-    if (op22_Scope3DActive()) // OP22 (02.12 scope3d)
+    if (op22_Scope3DEligible()) // OP22 (02.12 scope3d v2)
         return true;
     return !(IsZoomed() && UseScopeTexture() && !IsRotatingToZoom());
 }
@@ -1843,6 +1850,9 @@ void CWeapon::OnZoomIn()
 void CWeapon::OnZoomOut()
 {
     is_second_zoom_offset_enabled = false; // OP22: every aim starts from the main sight
+    // OP22 (02.12 scope3d v2) Record before resetting the gameplay zoom on release.
+    if (g_op22_scope3d && IsZoomed() && op22_Scope3DEligible())
+        m_op22_scope3d_zoom_out_factor = m_fZoomFactor;
     m_fZoomFactor = Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system) ? 1.f : g_fov;
 
     if (m_bZoomMode)
@@ -2023,7 +2033,7 @@ bool CWeapon::ready_to_kill() const { return (!IsMisfire() && ((GetState() == eI
 // Получить индекс текущих координат худа
 u8 CWeapon::GetCurrentHudOffsetIdx() const
 {
-    if (op22_Scope3DEligible()) // OP22 (02.12 scope3d) Use the existing scope_zoom_* offsets for the whole ADS blend.
+    if (g_op22_scope3d && IsZoomed() && op22_Scope3DEligible()) // OP22 (02.12 scope3d v2) Use the scope_zoom_* target on entry.
         return hud_item_measures::m_hands_offset_type_aim_scope;
 
     if (IsZoomed())
@@ -2216,8 +2226,8 @@ void CWeapon::op22_DrawLiveScope()
 
 void CWeapon::OnDrawUI()
 {
-    // OP22 (02.12 scope3d) The derived OnDrawUI has already drawn the CTV frames.
-    if (op22_Scope3DActive() && Device.op22_scope3d_frame == Device.dwFrame)
+    // OP22 (02.12 scope3d v2) Skip the 2D overlay throughout the blend, including frames with a clipped lens.
+    if (op22_Scope3DEligible())
     {
         Device.op22_scope2d.w = 0.f;
         m_op22_live_frame = 0;
@@ -2387,12 +2397,16 @@ float CWeapon::GetControlInertionFactor() const
 
 float CWeapon::GetHudFov()
 {
-    const float last_nw_hf = inherited::GetHudFov();
+    // OP22 (02.12 scope3d v2) Convert the base HUD FOV using the unzoomed world FOV.
+    if (op22_Scope3DEligible())
+    {
+        const float base_fov = UpdateHudFov(true);
+        const float hip_fov = base_fov <= 1.f ? base_fov * g_fov : base_fov;
+        const float blend = op22_NextZoomRotationFactor();
+        return hip_fov * (1.f - blend) + g_op22_scope3d_hudfov * blend;
+    }
 
-    // OP22 (02.12 scope3d) Absolute HUD FOV for the measured Leupold eye position (report_b).
-    if (op22_Scope3DActive())
-        return 6.075f;
-
+    const float last_nw_hf = inherited::GetHudFov(); // OP22 (02.12 scope3d v2)
     if (m_fZoomRotationFactor > 0.0f)
     {
         if (Is3dssEnabled() && m_f3dssHudFov > 0.0f)

@@ -294,12 +294,14 @@ void CCameraManager::OnEffectorReleased(SBaseEffector* e)
         e->m_on_b_remove_callback();
 }
 
-void CCameraManager::UpdateFromCamera(const CCameraBase* C)
+void CCameraManager::UpdateFromCamera(const CCameraBase* C, bool direct_fov) // OP22 (02.12 scope3d v2)
 {
-    Update(C->vPosition, C->vDirection, C->vNormal, C->f_fov, C->f_aspect, g_pGamePersistent->Environment().CurrentEnv->far_plane, C->m_Flags.flags);
+    Update(C->vPosition, C->vDirection, C->vNormal, C->f_fov, C->f_aspect, g_pGamePersistent->Environment().CurrentEnv->far_plane,
+        C->m_Flags.flags, direct_fov); // OP22 (02.12 scope3d v2)
 }
 
-void CCameraManager::Update(const Fvector& P, const Fvector& D, const Fvector& N, float fFOV_Dest, float fASPECT_Dest, float fFAR_Dest, u32 flags)
+// OP22 (02.12 scope3d v2) Keep the camera effectors and the interpolation of the other camera parameters.
+void CCameraManager::Update(const Fvector& P, const Fvector& D, const Fvector& N, float fFOV_Dest, float fASPECT_Dest, float fFAR_Dest, u32 flags, bool direct_fov)
 {
     ZoneScoped;
 
@@ -336,7 +338,7 @@ void CCameraManager::Update(const Fvector& P, const Fvector& D, const Fvector& N
     float src = 10 * Device.fTimeDelta;
     clamp(src, 0.f, 1.f);
     float dst = 1 - src;
-    m_cam_info.fFov = m_cam_info.fFov * dst + fFOV_Dest * src;
+    m_cam_info.fFov = direct_fov ? fFOV_Dest : m_cam_info.fFov * dst + fFOV_Dest * src; // OP22 (02.12 scope3d v2)
     m_cam_info.fNear = VIEWPORT_NEAR;
     m_cam_info.fFar = m_cam_info.fFar * dst + fFAR_Dest * src;
     m_cam_info.fAspect = m_cam_info.fAspect * dst + (fASPECT_Dest * aspect) * src;

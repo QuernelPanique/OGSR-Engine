@@ -295,6 +295,7 @@ int ps_op22_skip_unused_dof_copy = 1;
 // OP22 (28.11 perf): переключатели для сравнения рендера с исходным путём.
 int ps_op22_smap_cache = 0, ps_op22_rt_pingpong = 1, ps_op22_scope2d_branch = 1;
 float ps_op22_scope3d_look = 0.18f; // OP22 (02.12 scope3d) Peripheral dimming and softening.
+int ps_op22_scope3d_follow = 1; // OP22 (02.12 scope3d v2) Follow the optical axis and roll.
 int ps_op22_3dss_lazy_fsr = 1, ps_op22_aa_history_reset = 1;
 static int ps_op22_aa_auto_apply = 1; // OP22 (29.11 p1): применяем режим и качество AA на границе кадра.
 // OP22 (29.11 gamma): LDR-вход применяется вместе с настройками AA, CAS и глубина линзы переключаются по кадрам.
@@ -1210,6 +1211,9 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "op22_scope2d_branch", &ps_op22_scope2d_branch, 0, 1);
     CMD4(CCC_Integer, "op22_scope3d", &g_op22_scope3d, 0, 1); // OP22 (02.12 scope3d)
     CMD4(CCC_Float, "op22_scope3d_look", &ps_op22_scope3d_look, 0.f, 1.f); // OP22 (02.12 scope3d)
+    CMD4(CCC_Integer, "op22_scope3d_follow", &ps_op22_scope3d_follow, 0, 1); // OP22 (02.12 scope3d v2)
+    CMD4(CCC_Float, "op22_scope3d_hudfov", &g_op22_scope3d_hudfov, 2.f, 90.f); // OP22 (02.12 scope3d v2)
+    CMD4(CCC_Float, "op22_scope3d_eye", &g_op22_scope3d_eye, 0.f, 0.4f); // OP22 (02.12 scope3d v2)
     CMD4(CCC_Integer, "op22_3dss_lazy_fsr", &ps_op22_3dss_lazy_fsr, 0, 1);
     CMD4(CCC_Integer, "op22_aa_history_reset", &ps_op22_aa_history_reset, 0, 1);
     CMD4(CCC_AAAutoApply, "op22_aa_auto_apply", &ps_op22_aa_auto_apply, 0, 1); // OP22 (29.11 p1): автоприменение AA.

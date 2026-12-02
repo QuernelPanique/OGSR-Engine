@@ -791,13 +791,23 @@ float CActor::currentFOV()
 {
     const auto pWeapon = smart_cast<CWeapon*>(inventory().ActiveItem());
 
-    if (eacFirstEye == cam_active && pWeapon && pWeapon->IsZoomed() && (!pWeapon->UseScopeTexture() || (!pWeapon->IsRotatingToZoom() && pWeapon->UseScopeTexture())))
-        if (Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system))
-            return atanf(tanf(g_fov * (0.5f * PI / 180.f)) / pWeapon->GetZoomFactor()) / (0.5f * PI / 180.f);
-        else
-            return pWeapon->GetZoomFactor() * 0.75f;
-    else
-        return g_fov;
+    // OP22 (02.12 scope3d v2) Blend the stock scope FOV with the same sample the HUD will use this frame.
+    const bool scope3d = g_op22_scope3d && eacFirstEye == cam_active && pWeapon && pWeapon->op22_Scope3DEligible();
+    if (scope3d ||
+        (eacFirstEye == cam_active && pWeapon && pWeapon->IsZoomed() && (!pWeapon->UseScopeTexture() || (!pWeapon->IsRotatingToZoom() && pWeapon->UseScopeTexture()))))
+    {
+        const float zoom_factor = scope3d ? pWeapon->op22_Scope3DZoomFactor() : pWeapon->GetZoomFactor();
+        const float zoom_fov = Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system)
+            ? atanf(tanf(g_fov * (0.5f * PI / 180.f)) / zoom_factor) / (0.5f * PI / 180.f)
+            : zoom_factor * 0.75f;
+        if (scope3d)
+        {
+            const float blend = pWeapon->op22_NextZoomRotationFactor();
+            return g_fov * (1.f - blend) + zoom_fov * blend;
+        }
+        return zoom_fov;
+    }
+    return g_fov;
 }
 
 bool Is3dssZoomed{};
