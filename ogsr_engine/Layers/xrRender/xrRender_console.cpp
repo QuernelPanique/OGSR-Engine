@@ -294,7 +294,7 @@ int ps_op22_fsr3_reactive = 0;
 int ps_op22_skip_unused_dof_copy = 1;
 // OP22 (28.11 perf): переключатели для сравнения рендера с исходным путём.
 int ps_op22_smap_cache = 0, ps_op22_rt_pingpong = 1, ps_op22_scope2d_branch = 1;
-float ps_op22_scope3d_look = 0.18f; // OP22 (02.12 scope3d) Peripheral dimming and softening.
+float ps_op22_scope3d_look = 0.5f; // OP22 (02.12 scope3d) Peripheral dimming and softening.
 int ps_op22_scope3d_follow = 1; // OP22 (02.12 scope3d v2) Follow the optical axis and roll.
 int ps_op22_3dss_lazy_fsr = 1, ps_op22_aa_history_reset = 1;
 static int ps_op22_aa_auto_apply = 1; // OP22 (29.11 p1): применяем режим и качество AA на границе кадра.
