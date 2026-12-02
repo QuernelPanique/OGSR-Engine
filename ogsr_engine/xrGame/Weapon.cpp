@@ -1255,7 +1255,7 @@ bool CWeapon::op22_Scope3DEligible() const
     if (!pilot)
         return false;
 
-    auto* actor = smart_cast<CActor*>(H_Parent());
+    auto* actor = smart_cast<CActor*>(const_cast<CObject*>(H_Parent())); // OP22 (02.12 scope3d) const method
     // UseScopeTexture is a read-only query with a non-const virtual interface.
     return actor && actor->g_Alive() && actor->HUDview() && actor->inventory().ActiveItem() == this &&
         const_cast<CWeapon*>(this)->UseScopeTexture();
