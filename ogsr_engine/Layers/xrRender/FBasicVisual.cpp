@@ -167,6 +167,7 @@ void dxRender_Visual::Load(const char* N, IReader* data, u32)
         if (replaceShaders(N, fnS, sizeof fnS)) {
             //Msg("~~[%s] replaced shaders for [%s]: %s", __FUNCTION__, N, fnS);
         }
+        op22_scope3d_lens = xr_strcmp(fnS, "op22_scope3d_lens") == 0; // OP22 (02.12 scope3d)
         dbg_texture_name = fnT;
         dbg_shader_name = fnS;
         shader = GetCachedModelShader(fnS, fnT);
@@ -181,6 +182,7 @@ void dxRender_Visual::Copy(dxRender_Visual* pFrom)
     PCOPY(vis);
     PCOPY(dbg_name);
     PCOPY(IsHudVisual);
+    PCOPY(op22_scope3d_lens); // OP22 (02.12 scope3d) Preserve the tag in ModelPool duplicates.
 }
 
 void dxRender_Visual::MarkAsHot(bool is_hot)

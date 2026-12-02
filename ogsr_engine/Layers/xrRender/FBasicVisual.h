@@ -51,6 +51,8 @@ public:
     u32 Type; // visual's type
     ref_shader shader; // pipe state, shared
     bool IsHudVisual{};
+    bool op22_scope3d_lens{}; // OP22 (02.12 scope3d) Cached OGF material tag.
+    const IRenderVisual* FindOp22Scope3DLens() const override { return op22_scope3d_lens ? this : nullptr; } // OP22 (02.12 scope3d)
 
     bool is_level_static{};
 

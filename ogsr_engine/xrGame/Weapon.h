@@ -60,6 +60,8 @@ public:
     virtual void render_hud_mode(u32 context_id, IRenderable* root) override;
     virtual void OnDrawUI();
     virtual bool need_renderable();
+    bool op22_Scope3DActive() const; // OP22 (02.12 scope3d) Visual-only ADS mode.
+    bool op22_Scope3DEligible() const; // OP22 (02.12 scope3d) Pilot pose during the ADS blend.
 
     virtual void OnH_B_Chield();
     virtual void OnH_A_Chield();

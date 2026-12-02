@@ -20,4 +20,5 @@ public:
     virtual void Copy(dxRender_Visual* pFrom);
     virtual void Release();
     virtual void MarkAsHot(bool is_hot);
+    const IRenderVisual* FindOp22Scope3DLens() const override; // OP22 (02.12 scope3d)
 };

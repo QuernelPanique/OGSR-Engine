@@ -241,6 +241,15 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(IRenderable* root, dxRender_V
     // HUD rendering
     if (root && root->renderable_HUD())
     {
+        // OP22 (02.12 scope3d) Element 5 writes aperture coverage. Element 0 draws idle glass.
+        if (pVisual == Device.op22_scope3d_visual && phase == CRender::PHASE_NORMAL)
+        {
+            if (auto* mask = pVisual->shader->E[5]._get())
+            {
+                mapOp22Scope3DLens.insert_anyway(dist_sqr, _MatrixItemS({SSA, root, pVisual, xform, mask}));
+                return;
+            }
+        }
         extern bool Is3dssZoomed;
         if (sh->flags.iScopeLense)
         {
@@ -910,6 +919,7 @@ void R_dsgraph_structure::reset()
     mapWater.clear(); // OP22 (SSS 23)
 
     mapHUD.destroy();
+    mapOp22Scope3DLens.destroy(); // OP22 (02.12 scope3d)
     mapHUDSorted.destroy();
 
     mapWmark.destroy();

@@ -21,6 +21,7 @@ public:
     virtual IKinematics* dcast_PKinematics() { return nullptr; }
     virtual IKinematicsAnimated* dcast_PKinematicsAnimated() { return nullptr; }
     virtual IParticleCustom* dcast_ParticleCustom() { return nullptr; }
+    virtual const IRenderVisual* FindOp22Scope3DLens() const { return nullptr; } // OP22 (02.12 scope3d) HUD asset lookup.
 
     bool ignore_optimization{false};
 };

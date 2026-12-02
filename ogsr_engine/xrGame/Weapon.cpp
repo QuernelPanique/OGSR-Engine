@@ -1234,7 +1234,39 @@ void CWeapon::render_hud_mode(u32 context_id, IRenderable* root)
     inherited::render_hud_mode(context_id, root);
 }
 
-bool CWeapon::need_renderable() { return !(IsZoomed() && UseScopeTexture() && !IsRotatingToZoom()); }
+// OP22 (02.12 scope3d) Keep the camera and firing on the normal scope texture path.
+bool CWeapon::op22_Scope3DActive() const { return op22_Scope3DEligible() && !IsRotatingToZoom(); }
+
+// OP22 (02.12 scope3d) Eligible from the start of ADS, so the HUD blends into the eye pose instead of snapping.
+bool CWeapon::op22_Scope3DEligible() const
+{
+    if (!g_op22_scope3d || !IsZoomed() || !IsScopeAttached() || IsGrenadeMode())
+        return false;
+
+    const auto* hud = HudItemData();
+    if (!hud || !hud->m_op22_scope3d_lens || !hud->m_model->LL_GetBoneVisible(hud->m_op22_scope3d_bone) ||
+        g_player_hud->script_override_item || !op22_opt("hud_weapon", true))
+        return false;
+
+    const std::string_view weapon = cNameSect();
+    const std::string_view scope = GetScopeName();
+    const bool pilot = (weapon == "wpn_akm203_pso" && scope == "wpn_scope_lepoid") ||
+        (weapon == "wpn_akm203_pso_ctv" && scope == "wpn_scope_lepoid_ctv");
+    if (!pilot)
+        return false;
+
+    auto* actor = smart_cast<CActor*>(H_Parent());
+    // UseScopeTexture is a read-only query with a non-const virtual interface.
+    return actor && actor->g_Alive() && actor->HUDview() && actor->inventory().ActiveItem() == this &&
+        const_cast<CWeapon*>(this)->UseScopeTexture();
+}
+
+bool CWeapon::need_renderable()
+{
+    if (op22_Scope3DActive()) // OP22 (02.12 scope3d)
+        return true;
+    return !(IsZoomed() && UseScopeTexture() && !IsRotatingToZoom());
+}
 
 void CWeapon::signal_HideComplete()
 {
@@ -1991,6 +2023,9 @@ bool CWeapon::ready_to_kill() const { return (!IsMisfire() && ((GetState() == eI
 // Получить индекс текущих координат худа
 u8 CWeapon::GetCurrentHudOffsetIdx() const
 {
+    if (op22_Scope3DEligible()) // OP22 (02.12 scope3d) Use the existing scope_zoom_* offsets for the whole ADS blend.
+        return hud_item_measures::m_hands_offset_type_aim_scope;
+
     if (IsZoomed())
     {
         const bool has_gl = GrenadeLauncherAttachable() && IsGrenadeLauncherAttached();
@@ -2181,6 +2216,14 @@ void CWeapon::op22_DrawLiveScope()
 
 void CWeapon::OnDrawUI()
 {
+    // OP22 (02.12 scope3d) The derived OnDrawUI has already drawn the CTV frames.
+    if (op22_Scope3DActive() && Device.op22_scope3d_frame == Device.dwFrame)
+    {
+        Device.op22_scope2d.w = 0.f;
+        m_op22_live_frame = 0;
+        return;
+    }
+
     if (IsZoomed() && ZoomHideCrosshair())
     {
         if (UseScopeTexture() && m_op22_scope_body && m_op22_scope_lens && g_op22_scope_live > 0.f) // OP22
@@ -2345,6 +2388,10 @@ float CWeapon::GetControlInertionFactor() const
 float CWeapon::GetHudFov()
 {
     const float last_nw_hf = inherited::GetHudFov();
+
+    // OP22 (02.12 scope3d) Absolute HUD FOV for the measured Leupold eye position (report_b).
+    if (op22_Scope3DActive())
+        return 6.075f;
 
     if (m_fZoomRotationFactor > 0.0f)
     {

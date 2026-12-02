@@ -417,13 +417,19 @@ void CRender::Render()
         if (Details)
             Details->Render(cmd_list);
         {
+            // OP22 (02.12 scope3d) The pilot draws its opaque HUD while building the aperture.
+            const bool had_scope3d = Device.op22_scope3d_frame != u32(-1) && Device.dwFrame - Device.op22_scope3d_frame == 1;
+            const bool scope3d = g_op22_scope3d && Target->phase_op22_scope3d_hud(dsgraph);
+            if (scope3d != had_scope3d)
+                Target->ResetTemporalHistory();
             // OP22 (29.11 gamma): после wait_dynamic очередь глубины линз уже готова. Копируем по образцу xray-monolith (themrdemonized).
-            if (!ps_op22_scope_depth_lazy || !dsgraph.mapScopeHUD.empty())
+            if (!scope3d && (!ps_op22_scope_depth_lazy || !dsgraph.mapScopeHUD.empty())) // OP22 (02.12 scope3d)
             {
                 PIX_EVENT(copy_zbuffer_scope);
                 copy_scene_depth(Target->rt_tempzb);
             }
-            dsgraph.r_dsgraph_render_hud();
+            if (!scope3d) // OP22 (02.12 scope3d)
+                dsgraph.r_dsgraph_render_hud();
             // OP22 (28.11 perf): глубину до отрисовки оптики читает только активный проход DOF.
             if (!ps_op22_skip_unused_dof_copy || Target->needs_dof())
             {

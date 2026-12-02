@@ -124,6 +124,7 @@ ENGINE_API CLoadScreenRenderer load_screen_renderer;
 ENGINE_API BOOL g_bRendering = FALSE;
 
 extern ENGINE_API float psHUD_FOV;
+ENGINE_API int g_op22_scope3d = 0; // OP22 (02.12 scope3d) Shared by xrGame and R4.
 
 u32 g_dwFPSlimit{};
 

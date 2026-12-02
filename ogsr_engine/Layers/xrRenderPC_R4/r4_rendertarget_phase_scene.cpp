@@ -40,3 +40,63 @@ void CRenderTarget::phase_scene_begin(CBackend& cmd_list)
     cmd_list.set_CullMode(CULL_CCW);
     cmd_list.set_ColorWriteEnable();
 }
+
+// OP22 (02.12 scope3d) Stamp/clear one stencil bit, preserving world depth and the other stencil bits.
+void CRenderTarget::op22_scope3d_stencil(CBackend& cmd_list, bool stamp)
+{
+    u_setrt(cmd_list, nullptr, nullptr, nullptr, rt_Base_Depth->pZRT[cmd_list.context_id]);
+    // Draw applies SRVs before targets; detach the mask RTV before binding it as an SRV.
+    cmd_list.ApplyRTandZB();
+    cmd_list.set_Element(s_op22_scope3d->E[0]);
+    constexpr u32 bit = R_dsgraph_structure::op22_scope3d_stencil_bit;
+    cmd_list.set_Stencil(TRUE, D3DCMP_ALWAYS, stamp ? bit : 0, bit, bit,
+        D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
+    cmd_list.set_CullMode(CULL_NONE);
+    cmd_list.set_Geometry(TriangleGeom);
+    cmd_list.Render(D3DPT_TRIANGLELIST, 0, 0, 3, 0, 1);
+}
+
+// OP22 (02.12 scope3d) Keep the world G-buffer in the aperture, including world depth and motion vectors.
+bool CRenderTarget::phase_op22_scope3d_hud(R_dsgraph_structure& dsgraph)
+{
+    if (dsgraph.mapOp22Scope3DLens.empty())
+        return false;
+
+    // The pilot borrows the depth scratch target only when there is no native 3DSS depth pass.
+    if (!dsgraph.mapScopeHUD.empty())
+    {
+        dsgraph.mapOp22Scope3DLens.clear();
+        return false;
+    }
+
+    if (!rt_op22_scope3d_mask)
+        rt_op22_scope3d_mask.create("$user$op22_scope3d_mask", GetRenderWidth(), GetRenderHeight(), DXGI_FORMAT_R8_UNORM);
+    if (!s_op22_scope3d)
+        s_op22_scope3d.create("op22_scope3d");
+    if (!rt_op22_scope3d_mask || !rt_op22_scope3d_mask->pRT || !s_op22_scope3d ||
+        !s_op22_scope3d->E[0] || !s_op22_scope3d->E[1] || !s_op22_scope3d->E[2])
+    {
+        dsgraph.mapOp22Scope3DLens.clear();
+        return false;
+    }
+
+    auto& cmd_list = dsgraph.cmd_list;
+    PIX_EVENT(scope3d_mask);
+    auto* hud_depth = rt_tempzb->pZRT[cmd_list.context_id];
+    cmd_list.ClearZB(hud_depth, 1.f);
+    u_setrt(cmd_list, nullptr, nullptr, nullptr, hud_depth);
+    dsgraph.r_dsgraph_render_op22_scope3d_depth();
+
+    cmd_list.ClearRT(rt_op22_scope3d_mask, {});
+    u_setrt(cmd_list, rt_op22_scope3d_mask, nullptr, nullptr, hud_depth);
+    dsgraph.r_dsgraph_render_op22_scope3d_mask();
+
+    op22_scope3d_stencil(cmd_list, true);
+    phase_scene_begin(cmd_list);
+    dsgraph.r_dsgraph_render_op22_scope3d_hud();
+    op22_scope3d_stencil(cmd_list, false);
+    phase_scene_begin(cmd_list);
+
+    Device.op22_scope3d_frame = Device.dwFrame;
+    return true;
+}

@@ -301,6 +301,7 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
 
     // OP22 (28.11 perf): запоминаем фактический метод перед AA, включая SMAA и выключенный режим.
     UpdateTemporalAAMethod(ps_r_pp_aa_mode);
+    const bool scope3d_taa = ps_r_pp_aa_mode == TAA; // OP22 (02.12 scope3d) PhaseAA returns false for native TAA.
     bool temporalOutput{false};
     if (ps_r_pp_aa_mode) // должно быть перед 3DSS
     {
@@ -371,8 +372,28 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
         phase_fakescope(cmd_list); // crookr
 */
 
+    // OP22 (02.12 scope3d) Match render-sized jittered coverage to display-sized color.
+    const bool scope3d = g_op22_scope3d && Device.op22_scope3d_frame == Device.dwFrame;
+    const Fvector2 scope3d_jitter{0.5f * ps_r_taa_jitter.x, -0.5f * ps_r_taa_jitter.y};
+    const bool scope3d_reconstructed = temporalOutput || scope3d_taa;
+    const Fvector4 scope3d_uv = scope3d_reconstructed
+        ? Fvector4{scope3d_jitter.x, scope3d_jitter.y, 0.f, 0.f}
+        : Fvector4{0.f, 0.f, scope3d_jitter.x, scope3d_jitter.y};
+    if (scope3d)
+    {
+        PIX_EVENT(scope3d_composite);
+        RenderScreenTriangle(cmd_list, rt_Generic_combine, s_op22_scope3d->E[1], [&]() {
+            cmd_list.set_c("op22_scope3d_center", Device.op22_scope3d_center);
+            cmd_list.set_c("op22_scope3d_right", Device.op22_scope3d_right);
+            cmd_list.set_c("op22_scope3d_down", Device.op22_scope3d_down);
+            cmd_list.set_c("op22_scope3d_uv", scope3d_uv);
+            cmd_list.set_c("op22_scope3d_look", ps_op22_scope3d_look);
+        });
+        HW.get_context(cmd_list.context_id)->CopyResource(rt_Postprocess_0->pSurface, rt_Generic_combine->pSurface);
+        op22_gpu_mark("scope3d_composite");
+    }
     // OP22 (26.11): живой 2D-прицел - оптика над изображением мира (до маски/ПНВ: они ближе к глазу, чем прицел)
-    if (Device.op22_scope2d.w > 0.f && Device.op22_scope2d.z > 0.f && Device.dwFrame - Device.op22_scope2d_frame <= 1)
+    else if (Device.op22_scope2d.w > 0.f && Device.op22_scope2d.z > 0.f && Device.dwFrame - Device.op22_scope2d_frame <= 1) // OP22 (02.12 scope3d)
     {
         PIX_EVENT(phase_op22_scope2d);
         // OP22 (28.11 perf): вне линзы шейдер может пропустить аберрацию и размытие.
@@ -455,6 +476,15 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
     }
 
     phase_flares(cmd_list);
+
+    // OP22 (02.12 scope3d) Like the UI lens layer, the reticle is drawn after NV and scene postprocess.
+    if (scope3d)
+    {
+        PIX_EVENT(scope3d_reticle);
+        RenderScreenTriangle(cmd_list, rt_base[0], s_op22_scope3d->E[2], [&]() {
+            cmd_list.set_c("op22_scope3d_uv", scope3d_uv);
+        });
+    }
 
     u_setrt(cmd_list, Device.dwWidth, Device.dwHeight, get_base_rt(), nullptr, nullptr, nullptr);
     RImplementation.rmNormal(cmd_list);

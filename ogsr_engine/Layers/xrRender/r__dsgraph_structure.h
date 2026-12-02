@@ -66,6 +66,8 @@ public:
     R_dsgraph::mapSortedLarge_T mapDistort;
 
     R_dsgraph::mapSorted_T mapHUD;
+    R_dsgraph::mapSorted_T mapOp22Scope3DLens; // OP22 (02.12 scope3d) HUD disk after opaque depths.
+    static constexpr u32 op22_scope3d_stencil_bit = 0x80; // OP22 (02.12 scope3d) Reserved within the pilot HUD pass.
     R_dsgraph::mapSorted_T mapHUDSorted;
     R_dsgraph::mapSorted_T mapHUDEmissive;
 
@@ -150,6 +152,9 @@ public:
 
     void r_dsgraph_render_graph(const u32 _priority, const bool skip_tree_branches = false);
     void r_dsgraph_render_hud();
+    void r_dsgraph_render_op22_scope3d_depth(); // OP22 (02.12 scope3d) Keep the opaque HUD queue for the color pass.
+    void r_dsgraph_render_op22_scope3d_mask(); // OP22 (02.12 scope3d)
+    void r_dsgraph_render_op22_scope3d_hud(); // OP22 (02.12 scope3d) Draw opaque HUD around the stamped aperture.
     void r_dsgraph_render_hud_scope_depth();
     void r_dsgraph_render_hud_ui();
     void r_dsgraph_render_lods();

@@ -103,3 +103,14 @@ void FHierrarhyVisual::MarkAsHot(bool is_hot)
     for (const auto& i : children)
         i->MarkAsHot(is_hot);
 }
+
+// OP22 (02.12 scope3d) Walk the visual once when the HUD item is loaded.
+const IRenderVisual* FHierrarhyVisual::FindOp22Scope3DLens() const
+{
+    for (const auto* child : children)
+    {
+        if (const auto* lens = child->FindOp22Scope3DLens())
+            return lens;
+    }
+    return nullptr;
+}

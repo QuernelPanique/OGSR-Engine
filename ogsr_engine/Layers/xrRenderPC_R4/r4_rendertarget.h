@@ -219,6 +219,8 @@ private:
     ref_shader s_gasmask_dudv;
     ref_shader s_fakescope; //crookr
     ref_shader s_op22_scope2d; // OP22: живой 2D-прицел
+    ref_shader s_op22_scope3d; // OP22 (02.12 scope3d) Stencil, optics and reticle.
+    ref_rt rt_op22_scope3d_mask; // OP22 (02.12 scope3d) R8, in the render-resolution domain.
     ref_shader s_nightvision;
     ref_shader s_heatvision;
 
@@ -294,6 +296,7 @@ public:
     void phase_accumulator(CBackend& cmd_list);
     void phase_vol_accumulator(CBackend& cmd_list, bool cascade);
     void phase_blur(CBackend& cmd_list);
+    bool phase_op22_scope3d_hud(R_dsgraph_structure& dsgraph); // OP22 (02.12 scope3d)
     void phase_dof(CBackend& cmd_list);
     // OP22 (28.11 perf): одно условие для прохода DOF и копии его глубины.
     bool needs_dof() const;
@@ -397,6 +400,7 @@ public:
 #endif
 
 private:
+    void op22_scope3d_stencil(CBackend& cmd_list, bool stamp); // OP22 (02.12 scope3d)
     void RenderScreenTriangle(CBackend& cmd_list, const ref_rt& rt, ref_selement& sh, const std::function<void()>& lambda = dummy);
     void RenderScreenQuad(CBackend& cmd_list, const u32 w, u32 const h, const ref_rt& rt, ref_selement& sh, const std::function<void()>& lambda = dummy);
 

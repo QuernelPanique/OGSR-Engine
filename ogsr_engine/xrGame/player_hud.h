@@ -304,6 +304,8 @@ public:
     u16 m_attach_place_idx{};
     hud_item_measures m_measures{};
     bool m_has_separated_hands{};
+    const IRenderVisual* m_op22_scope3d_lens{}; // OP22 (02.12 scope3d) Child of m_model.
+    u16 m_op22_scope3d_bone{BI_NONE}; // OP22 (02.12 scope3d) wpn_scope in this visual.
 
     // runtime positioning
     Fmatrix m_attach_offset;

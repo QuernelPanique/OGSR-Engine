@@ -406,7 +406,27 @@ bool attachable_hud_item::need_renderable() { return m_parent_hud_item->need_ren
 
 void attachable_hud_item::render(u32 context_id, IRenderable* root)
 {
+    // OP22 (02.12 scope3d) Submit the disk with the same skinning and HUD transform as the G-buffer.
+    if (g_op22_scope3d && m_op22_scope3d_lens)
+    {
+        auto* weapon = smart_cast<CWeapon*>(m_parent_hud_item);
+        if (weapon && weapon->op22_Scope3DActive())
+        {
+            Fmatrix mesh, clip;
+            mesh.mul_43(m_item_transform, m_model->LL_GetTransform_R(m_op22_scope3d_bone));
+            clip.mul(Device.mFullTransform_hud, mesh);
+            // Report B gives the disk in bind-model coordinates. Directions have w=0.
+            constexpr float radius = 0.00880f;
+            clip.transform(Device.op22_scope3d_center, Fvector4{0.000616f, 0.034210f, 0.037248f, 1.f});
+            clip.transform(Device.op22_scope3d_right, Fvector4{radius, 0.f, 0.f, 0.f});
+            clip.transform(Device.op22_scope3d_down, Fvector4{0.f, -0.999848f * radius, -0.017452f * radius, 0.f});
+            if (Device.op22_scope3d_center.w > _abs(Device.op22_scope3d_right.w) + _abs(Device.op22_scope3d_down.w) + EPS)
+                Device.op22_scope3d_visual = m_op22_scope3d_lens;
+        }
+    }
     ::Render->add_Visual(context_id, root, m_model->dcast_RenderVisual(), m_item_transform);
+    if (Device.op22_scope3d_visual) // OP22 (02.12 scope3d) Scope the tag to the owning HUD visual.
+        Device.op22_scope3d_visual = nullptr;
     debug_draw_firedeps();
     m_parent_hud_item->render_hud_mode(context_id, root);
 }
@@ -716,6 +736,14 @@ void attachable_hud_item::load(const shared_str& sect_name)
     ::Render->shader_option_hud_loading(true);
     m_model = smart_cast<IKinematics*>(::Render->model_Create(m_visual_name.c_str()));
     m_model->dcast_RenderVisual()->MarkAsHot(false);
+    // OP22 (02.12 scope3d) Resolve the marker on load; addon state is checked separately.
+    m_op22_scope3d_lens = m_model->dcast_RenderVisual()->FindOp22Scope3DLens();
+    if (m_op22_scope3d_lens)
+    {
+        m_op22_scope3d_bone = m_model->LL_BoneID("wpn_scope");
+        if (m_op22_scope3d_bone == BI_NONE)
+            m_op22_scope3d_lens = nullptr;
+    }
     ::Render->shader_option_hud_loading(false);
 
     m_attach_place_idx = READ_IF_EXISTS(pSettings, r_u16, sect_name, "attach_place_idx", 0);

@@ -203,7 +203,10 @@ void R_dsgraph_structure::r_dsgraph_render_graph(const u32 _priority, const bool
 
 namespace
 {
-template <class T>
+// OP22 (02.12 scope3d) Override HUD pass states after the original materials are bound.
+enum class HudPass { Normal, Scope3DDepth, Scope3DColor };
+
+template <class T, HudPass pass = HudPass::Normal> // OP22 (02.12 scope3d)
 void render_item(u32 context_id, const T& item)
 {
     auto& dsgraph = RImplementation.get_context(context_id);
@@ -212,6 +215,18 @@ void render_item(u32 context_id, const T& item)
     VERIFY(V && V->shader._get());
 
     dsgraph.cmd_list.set_Element(item.second.se);
+
+    // OP22 (02.12 scope3d) Preserve material alpha tests in the scratch depth pass.
+    if constexpr (pass == HudPass::Scope3DDepth)
+    {
+        dsgraph.cmd_list.set_Stencil(FALSE);
+        dsgraph.cmd_list.set_ColorWriteEnable(0);
+    }
+    else if constexpr (pass == HudPass::Scope3DColor)
+    {
+        dsgraph.cmd_list.set_Stencil(TRUE, D3DCMP_EQUAL, 0x01, R_dsgraph_structure::op22_scope3d_stencil_bit, 0x7f,
+            D3DSTENCILOP_KEEP, D3DSTENCILOP_REPLACE, D3DSTENCILOP_KEEP);
+    }
 
     dsgraph.cmd_list.set_xform_world(item.second.Matrix);
     RImplementation.apply_object(dsgraph.cmd_list, item.second.pObject, dsgraph.phase == CRender::PHASE_NORMAL);
@@ -307,6 +322,34 @@ void R_dsgraph_structure::r_dsgraph_render_hud()
 
         RImplementation.rmNormal(cmd_list);
     }
+}
+
+// OP22 (02.12 scope3d) Opaque coverage before the disk, with the usual HUD depth range.
+void R_dsgraph_structure::r_dsgraph_render_op22_scope3d_depth()
+{
+    CHUDTransformHelper initializer(cmd_list, true, true);
+    RImplementation.rmNear(cmd_list);
+    mapHUD.traverse_left_right(context_id, render_item<mapSorted_T::value_type, HudPass::Scope3DDepth>);
+    RImplementation.rmNormal(cmd_list);
+}
+
+// OP22 (02.12 scope3d) Rasterize visible aperture coverage against scratch HUD depth.
+void R_dsgraph_structure::r_dsgraph_render_op22_scope3d_mask()
+{
+    CHUDTransformHelper initializer(cmd_list, true, true);
+    RImplementation.rmNear(cmd_list);
+    sort_front_to_back_render_and_clean(context_id, mapOp22Scope3DLens);
+    RImplementation.rmNormal(cmd_list);
+}
+
+// OP22 (02.12 scope3d) Write the usual HUD G-buffer where no visible aperture was stamped.
+void R_dsgraph_structure::r_dsgraph_render_op22_scope3d_hud()
+{
+    CHUDTransformHelper initializer(cmd_list, true, true);
+    RImplementation.rmNear(cmd_list);
+    mapHUD.traverse_left_right(context_id, render_item<mapSorted_T::value_type, HudPass::Scope3DColor>);
+    mapHUD.clear();
+    RImplementation.rmNormal(cmd_list);
 }
 
 void R_dsgraph_structure::r_dsgraph_render_hud_scope_depth()
