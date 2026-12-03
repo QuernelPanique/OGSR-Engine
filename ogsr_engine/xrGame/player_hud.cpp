@@ -1,4 +1,5 @@
 #include "StdAfx.h"
+#include <array> // OP22 (03.12 scope3d all)
 #include <cfloat> // OP22 (03.12 scope3d all)
 #include <cmath>
 #include "op22_options.h" // OP22
