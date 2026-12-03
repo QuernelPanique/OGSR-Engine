@@ -463,6 +463,21 @@ static class cl_op22_scope3d_glass final : public R_constant_setup
     }
 } binder_op22_scope3d_glass;
 
+// OP22 (03.12 scope3d v4.3 surface) x: sheen, y: edge curvature, both by ADS; zero under thermal vision.
+static class cl_op22_scope3d_glass2 final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        if (!g_op22_scope3d || ps_pnv_mode == 2 || ps_pnv_mode == 3)
+        {
+            cmd_list.set_c(C, 0.f, 0.f, 0.f, 0.f);
+            return;
+        }
+        const float ads = Device.op22_scope3d_blend;
+        cmd_list.set_c(C, ps_op22_scope3d_glass_sheen * ads, ps_op22_scope3d_glass_curve * ads, 0.f, 0.f);
+    }
+} binder_op22_scope3d_glass2;
+
 // OP22 (03.12 scope3d v4 glass) Opaque lens material in the HUD G-buffer.
 static class cl_op22_scope3d_glass_refl final : public R_constant_setup
 {
@@ -962,6 +977,7 @@ void CBlender_Compile::SetMapping() const
     r_Constant("op22_scope3d_glass_coat", &binder_op22_scope3d_glass_coat); // OP22 (03.12 scope3d v3)
     r_Constant("op22_scope3d_glass", &binder_op22_scope3d_glass); // OP22 (03.12 scope3d v4 glass)
     r_Constant("op22_scope3d_glass_refl", &binder_op22_scope3d_glass_refl); // OP22 (03.12 scope3d v4 glass)
+    r_Constant("op22_scope3d_glass2", &binder_op22_scope3d_glass2); // OP22 (03.12 scope3d v4.3 surface)
 
     // time
     r_Constant("timers", &binder_times);
