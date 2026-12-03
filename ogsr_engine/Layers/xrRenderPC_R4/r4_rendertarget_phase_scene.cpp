@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../xrRender/dxRenderDeviceRender.h" // OP22 (03.12 scope3d all) DEV
 
 // startup
 void CRenderTarget::phase_scene_prepare()

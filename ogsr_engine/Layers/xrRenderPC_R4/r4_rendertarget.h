@@ -223,7 +223,6 @@ private:
     // OP22 (03.12 scope3d all) Texture bindings for the active optic and last rendered owner.
     shared_str m_op22_scope3d_bound_texture;
     ref_selement s_op22_scope3d_reticle_fit, s_op22_scope3d_reticle_flat;
-    u16 m_op22_scope3d_history_owner{};
     ref_rt rt_op22_scope3d_mask; // OP22 (02.12 scope3d) R8, in the render-resolution domain.
     ref_shader s_nightvision;
     ref_shader s_heatvision;
@@ -262,6 +261,7 @@ private:
     bool m_bHasActiveVolumetric_spot{}; // OP22 (SSS 23): в этом кадре есть лучи прожекторов в rt_ssfx_volumetric
 
 public:
+    u16 m_op22_scope3d_history_owner{}; // OP22 (03.12 scope3d all) Read by CRender::Render.
     CRenderTarget();
     ~CRenderTarget();
 
