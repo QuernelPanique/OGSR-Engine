@@ -62,6 +62,9 @@ public:
     virtual bool need_renderable();
     bool op22_Scope3DEligible() const; // OP22 (02.12 scope3d v2) Entry, full ADS and exit blend.
     float op22_Scope3DZoomFactor() const; // OP22 (02.12 scope3d v2) Zoom endpoint for the camera blend.
+    // OP22 (03.12 scope3d v3) Reticle data for the physical aperture.
+    const shared_str& op22_Scope3DReticle() const { return m_op22_scope3d_reticle; }
+    float op22_Scope3DReticleScale() const;
 
     virtual void OnH_B_Chield();
     virtual void OnH_A_Chield();
@@ -236,6 +239,7 @@ protected:
     //текущий фактор приближения
     float m_fZoomFactor;
     float m_op22_scope3d_zoom_out_factor{}; // OP22 (02.12 scope3d v2) OnZoomOut resets the stock factor.
+    shared_str m_op22_scope3d_reticle; // OP22 (03.12 scope3d v3) DDS from the installed scope section.
     //текстура для снайперского прицела, в режиме приближения
     CUIWindow* m_UIScope;
     // OP22 (26.11): «живой» 2D-прицел (op22_scope_live): корпус с тенью окуляра (<сетка>_open_body) и стекло с сеткой

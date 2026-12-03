@@ -199,6 +199,11 @@ extern std::atomic<bool> ps_op22_particle_interp; // OP22 (29.11 gamma): виз�
 extern int ps_op22_rt_pingpong, ps_op22_scope2d_branch, ps_op22_3dss_lazy_fsr, ps_op22_aa_history_reset;
 extern float ps_op22_scope3d_look; // OP22 (02.12 scope3d)
 extern int ps_op22_scope3d_follow; // OP22 (02.12 scope3d v2)
+// OP22 (03.12 scope3d v3) Fitted reticle and lens coating.
+extern float ps_op22_scope3d_reticle_fit;
+extern float ps_op22_scope3d_reticle_minpx;
+extern int ps_op22_scope3d_reticle_ffp;
+extern float ps_op22_scope3d_glass_coat;
 extern int ps_op22_aa_ldr_input, ps_op22_cas_direct, ps_op22_scope_depth_lazy; // OP22 (29.11 gamma): LDR-вход, прямой CAS, копия глубины линзы.
 extern int ps_op22_gpu_stats; // OP22: время фаз кадра на видеокарте в лог // OP22: высоты деталей земли из _bump#.a для параллакса
 extern int ps_op22_tex_async; // OP22 (29.11 gamma): очередь загрузки новых DDS во время игры.

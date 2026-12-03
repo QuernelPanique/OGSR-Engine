@@ -392,6 +392,10 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
             cmd_list.set_c("op22_scope3d_reticle", scope3d_reticle); // OP22 (02.12 scope3d v2)
             cmd_list.set_c("op22_scope3d_follow", float(ps_op22_scope3d_follow)); // OP22 (02.12 scope3d v2)
             cmd_list.set_c("op22_scope3d_look", ps_op22_scope3d_look * Device.op22_scope3d_blend); // OP22 (02.12 scope3d v2)
+            // OP22 (03.12 scope3d v3) Ordinary NV follows this pass; thermal uses the old glass.
+            const float coat = need_heatvision ? 0.f : ps_op22_scope3d_glass_coat * Device.op22_scope3d_blend;
+            const auto& eye = Device.op22_scope3d_glass_eye;
+            cmd_list.set_c("op22_scope3d_glass_eye", eye.x, eye.y, coat, 0.f);
         });
         HW.get_context(cmd_list.context_id)->CopyResource(rt_Postprocess_0->pSurface, rt_Generic_combine->pSurface);
         op22_gpu_mark("scope3d_composite");
@@ -485,10 +489,30 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
     if (scope3d)
     {
         PIX_EVENT(scope3d_reticle);
-        RenderScreenTriangle(cmd_list, rt_base[0], s_op22_scope3d->E[2], [&]() {
-            cmd_list.set_c("op22_scope3d_uv", scope3d_uv);
-            cmd_list.set_c("op22_scope3d_reticle", scope3d_reticle); // OP22 (02.12 scope3d v2)
-        });
+        // OP22 (03.12 scope3d v3) Bind the equipped scope's DDS, or reuse the original overlay.
+        ref_shader fitted;
+        if (ps_op22_scope3d_reticle_fit > 0.f && !Device.op22_scope3d_reticle_texture.empty())
+            fitted = GetCachedShader("op22_scope3d_reticle_fit", Device.op22_scope3d_reticle_texture.c_str());
+        if (fitted && fitted->E[0])
+        {
+            RenderScreenTriangle(cmd_list, rt_base[0], fitted->E[0], [&]() {
+                cmd_list.set_c("op22_scope3d_center", Device.op22_scope3d_center);
+                cmd_list.set_c("op22_scope3d_right", Device.op22_scope3d_right);
+                cmd_list.set_c("op22_scope3d_down", Device.op22_scope3d_down);
+                cmd_list.set_c("op22_scope3d_uv", scope3d_uv);
+                cmd_list.set_c("op22_scope3d_reticle", scope3d_reticle);
+                const float ffp_scale = ps_op22_scope3d_reticle_ffp ? Device.op22_scope3d_reticle_scale : 1.f;
+                cmd_list.set_c("op22_scope3d_fit_params", ps_op22_scope3d_reticle_fit, ffp_scale,
+                    float(ps_op22_scope3d_follow), ps_op22_scope3d_reticle_minpx);
+            });
+        }
+        else
+        {
+            RenderScreenTriangle(cmd_list, rt_base[0], s_op22_scope3d->E[2], [&]() {
+                cmd_list.set_c("op22_scope3d_uv", scope3d_uv);
+                cmd_list.set_c("op22_scope3d_reticle", scope3d_reticle); // OP22 (02.12 scope3d v2)
+            });
+        }
     }
 
     u_setrt(cmd_list, Device.dwWidth, Device.dwHeight, get_base_rt(), nullptr, nullptr, nullptr);

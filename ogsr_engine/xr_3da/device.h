@@ -68,6 +68,10 @@ public:
     const IRenderVisual* op22_scope3d_visual{};
     Fvector4 op22_scope3d_center{}, op22_scope3d_right{}, op22_scope3d_down{};
     Fvector4 op22_scope3d_reticle{}; // OP22 (02.12 scope3d v2) Axis NDC, then cosine and sine in display space.
+    // OP22 (03.12 scope3d v3) Optional fitted DDS, FFP ratio, and eye offset in aperture radii.
+    shared_str op22_scope3d_reticle_texture;
+    float op22_scope3d_reticle_scale{1.f};
+    Fvector2 op22_scope3d_glass_eye{};
     float op22_scope3d_blend{}; // OP22 (02.12 scope3d v2) Peripheral effect during the ADS transition.
     bool op22_scope3d_absolute_hud_fov{}; // OP22 (02.12 scope3d v2) The pilot's HUD FOV is already in degrees.
     u32 op22_scope3d_frame{u32(-1)};

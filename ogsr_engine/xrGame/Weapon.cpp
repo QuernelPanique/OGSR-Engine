@@ -2,6 +2,7 @@
 //
 //////////////////////////////////////////////////////////////////////
 #include "stdafx.h"
+#include <cmath> // OP22 (03.12 scope3d v3) Validate the optical zoom used by FFP.
 #include "op22_options.h" // OP22
 #include "ui/UIStatic.h" // OP22: живой 2D-прицел
 
@@ -1266,6 +1267,30 @@ float CWeapon::op22_Scope3DZoomFactor() const
     if (m_op22_scope3d_zoom_out_factor > 0.f)
         return m_op22_scope3d_zoom_out_factor;
     return m_fScopeZoomFactor;
+}
+
+// OP22 (03.12 scope3d v3) FFP uses the ratio of optical magnifications before the ADS camera blend.
+float CWeapon::op22_Scope3DReticleScale() const
+{
+    const float current = op22_Scope3DZoomFactor();
+    const float maximum = m_fScopeZoomFactor;
+    if (!std::isfinite(current) || !std::isfinite(maximum) || current <= 0.f || maximum <= 0.f || current == maximum)
+        return 1.f;
+
+    float scale;
+    if (Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system))
+        scale = current / maximum;
+    else
+    {
+        constexpr float fov_per_factor = 0.75f;
+        const float current_fov = current * fov_per_factor;
+        const float maximum_fov = maximum * fov_per_factor;
+        if (current_fov >= 180.f || maximum_fov >= 180.f)
+            return 1.f;
+
+        scale = tanf(deg2rad(maximum_fov) * 0.5f) / tanf(deg2rad(current_fov) * 0.5f);
+    }
+    return std::isfinite(scale) && scale > 0.f ? std::min(scale, 1.f) : 1.f;
 }
 
 bool CWeapon::need_renderable()

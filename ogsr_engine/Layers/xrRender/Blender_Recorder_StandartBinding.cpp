@@ -434,6 +434,16 @@ static class cl_rain_params final : public R_constant_setup
     }
 } binder_rain_params;
 
+// OP22 (03.12 scope3d v3) Dark glass is drawn in the HUD G-buffer before the scope composite.
+static class cl_op22_scope3d_glass_coat final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        const bool enabled = g_op22_scope3d && ps_pnv_mode != 2 && ps_pnv_mode != 3;
+        cmd_list.set_c(C, enabled ? ps_op22_scope3d_glass_coat : 0.f);
+    }
+} binder_op22_scope3d_glass_coat;
+
 static class cl_cam_inertia_smooth : public R_constant_setup
 {
     void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, shader_exports.get_cam_inertia_smooth()); }
@@ -919,6 +929,8 @@ void CBlender_Compile::SetMapping() const
 
     // Rain
     r_Constant("rain_params", &binder_rain_params);
+
+    r_Constant("op22_scope3d_glass_coat", &binder_op22_scope3d_glass_coat); // OP22 (03.12 scope3d v3)
 
     // time
     r_Constant("timers", &binder_times);

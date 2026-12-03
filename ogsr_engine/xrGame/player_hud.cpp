@@ -462,6 +462,13 @@ void attachable_hud_item::render(u32 context_id, IRenderable* root)
                     right_screen.set(1.f, 0.f);
                 Device.op22_scope3d_reticle.set(far_clip.w > EPS ? far_clip.x / far_clip.w : center_x,
                     far_clip.w > EPS ? far_clip.y / far_clip.w : center_y, right_screen.x, right_screen.y);
+                // OP22 (03.12 scope3d v3) HUD transforms are camera-relative, so the eye is at the origin.
+                Fvector center_from_eye, disk_down;
+                mesh.transform_tiny(center_from_eye, center);
+                mesh.transform_dir(disk_down, Fvector{0.f, -op22_scope3d_axis.z, op22_scope3d_axis.y});
+                Device.op22_scope3d_glass_eye.set(-center_from_eye.dotproduct(mesh.i) / radius, -center_from_eye.dotproduct(disk_down) / radius);
+                Device.op22_scope3d_reticle_texture = weapon->op22_Scope3DReticle();
+                Device.op22_scope3d_reticle_scale = weapon->op22_Scope3DReticleScale();
                 Device.op22_scope3d_blend = weapon->GetZRotatingFactor();
                 Device.op22_scope3d_visual = m_op22_scope3d_lens;
             }
