@@ -435,12 +435,17 @@ static class cl_rain_params final : public R_constant_setup
 } binder_rain_params;
 
 // OP22 (03.12 scope3d v3) Dark glass is drawn in the HUD G-buffer before the scope composite.
+// OP22 (03.12 scope3d all) A routed HUD can finish ADS after the console switch was turned off.
+static bool op22_scope3d_glass_enabled()
+{
+    return (g_op22_scope3d || Device.op22_scope3d_submit_frame == Device.dwFrame) && ps_pnv_mode != 2 && ps_pnv_mode != 3;
+}
+
 static class cl_op22_scope3d_glass_coat final : public R_constant_setup
 {
     void setup(CBackend& cmd_list, R_constant* C) override
     {
-        const bool enabled = g_op22_scope3d && ps_pnv_mode != 2 && ps_pnv_mode != 3;
-        cmd_list.set_c(C, enabled ? ps_op22_scope3d_glass_coat : 0.f);
+        cmd_list.set_c(C, op22_scope3d_glass_enabled() ? ps_op22_scope3d_glass_coat : 0.f);
     }
 } binder_op22_scope3d_glass_coat;
 
@@ -449,7 +454,7 @@ static class cl_op22_scope3d_glass final : public R_constant_setup
 {
     void setup(CBackend& cmd_list, R_constant* C) override
     {
-        if (!g_op22_scope3d || ps_pnv_mode == 2 || ps_pnv_mode == 3)
+        if (!op22_scope3d_glass_enabled())
         {
             cmd_list.set_c(C, 0.f, 0.f, 0.f, 0.f);
             return;
@@ -468,7 +473,7 @@ static class cl_op22_scope3d_glass2 final : public R_constant_setup
 {
     void setup(CBackend& cmd_list, R_constant* C) override
     {
-        if (!g_op22_scope3d || ps_pnv_mode == 2 || ps_pnv_mode == 3)
+        if (!op22_scope3d_glass_enabled())
         {
             cmd_list.set_c(C, 0.f, 0.f, 0.f, 0.f);
             return;
@@ -483,8 +488,7 @@ static class cl_op22_scope3d_glass_refl final : public R_constant_setup
 {
     void setup(CBackend& cmd_list, R_constant* C) override
     {
-        const bool enabled = g_op22_scope3d && ps_pnv_mode != 2 && ps_pnv_mode != 3;
-        cmd_list.set_c(C, enabled ? ps_op22_scope3d_glass_refl : 0.f);
+        cmd_list.set_c(C, op22_scope3d_glass_enabled() ? ps_op22_scope3d_glass_refl : 0.f);
     }
 } binder_op22_scope3d_glass_refl;
 

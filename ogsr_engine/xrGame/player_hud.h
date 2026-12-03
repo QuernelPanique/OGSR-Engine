@@ -346,6 +346,7 @@ public:
     void debug_draw_firedeps();
 
     player_hud_motion* find_motion(const shared_str& name);
+    player_hud_motion* find_motion_alias(const shared_str& name);
 
     // hands bind position
     Fvector& hands_attach_pos();
@@ -356,6 +357,7 @@ public:
     Fvector& hands_offset_rot();
 
     u32 anim_play(const shared_str& anim_name, BOOL bMixIn, const CMotionDef*& md, bool randomAnim, float speed = 1.f);
+    bool op22_CopyMotion(attachable_hud_item& source, const shared_str& alias, const CMotionDef*& md); // OP22 (03.12 scope3d all)
 
     void tune(const Ivector& values);
 };
@@ -380,8 +382,8 @@ public:
     void attach_item(CHudItem* item);
     bool allow_activation(CHudItem* item);
     attachable_hud_item* attached_item(u16 item_idx) { return m_attached_items[item_idx]; };
-    void detach_item_idx(u16 idx);
-    void detach_item(CHudItem* item);
+    void detach_item_idx(u16 idx, bool keep_hands = false);
+    void detach_item(CHudItem* item, bool keep_hands = false);
     void detach_all_items()
     {
         m_attached_items[0] = nullptr;

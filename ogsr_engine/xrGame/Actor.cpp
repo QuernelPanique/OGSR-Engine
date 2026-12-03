@@ -792,7 +792,7 @@ float CActor::currentFOV()
     const auto pWeapon = smart_cast<CWeapon*>(inventory().ActiveItem());
 
     // OP22 (02.12 scope3d v2) Blend the stock scope FOV with the same sample the HUD will use this frame.
-    const bool scope3d = g_op22_scope3d && eacFirstEye == cam_active && pWeapon && pWeapon->op22_Scope3DEligible();
+    const bool scope3d = eacFirstEye == cam_active && pWeapon && pWeapon->op22_Scope3DEligible();
     if (scope3d ||
         (eacFirstEye == cam_active && pWeapon && pWeapon->IsZoomed() && (!pWeapon->UseScopeTexture() || (!pWeapon->IsRotatingToZoom() && pWeapon->UseScopeTexture()))))
     {

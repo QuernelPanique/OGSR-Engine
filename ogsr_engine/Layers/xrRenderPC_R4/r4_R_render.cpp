@@ -423,7 +423,7 @@ void CRender::Render()
         {
             // OP22 (03.12 scope3d all) Reset on coverage transitions and when a different weapon owns the mask.
             const bool had_scope3d = Device.op22_scope3d_frame != u32(-1) && Device.dwFrame - Device.op22_scope3d_frame == 1;
-            const bool scope3d = g_op22_scope3d && Target->phase_op22_scope3d_hud(dsgraph);
+            const bool scope3d = Target->phase_op22_scope3d_hud(dsgraph); // OP22 (03.12 scope3d all) Checks this frame's HUD submission.
             const bool owner_changed = scope3d && Device.op22_scope3d_owner != Target->m_op22_scope3d_history_owner;
             if (scope3d != had_scope3d || owner_changed)
                 Target->ResetTemporalHistory();

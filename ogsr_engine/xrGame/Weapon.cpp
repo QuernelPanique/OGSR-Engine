@@ -1241,9 +1241,15 @@ void CWeapon::render_hud_mode(u32 context_id, IRenderable* root)
 // OP22 (03.12 scope3d all) The active first-person HUD and mounted optic elect the aperture owner.
 bool CWeapon::op22_Scope3DEligible() const
 {
-    if (!g_op22_scope3d || (!IsZoomed() && (!IsRotatingFromZoom() || !m_op22_scope3d_exit)) ||
+    // OP22 (03.12 scope3d all) For routed HUDs, keep the current mode through ADS and its exit.
+    const bool route_active = op22_Scope3DRoutedHudActive();
+    const bool enabled = m_op22_scope3d_stock_hud.empty() ? g_op22_scope3d != 0 : route_active;
+    if (!enabled || (!IsZoomed() && (!IsRotatingFromZoom() || !m_op22_scope3d_exit)) ||
         !IsScopeAttached() || IsGrenadeMode() || is_second_zoom_offset_enabled ||
-        ps_pnv_mode == 2 || ps_pnv_mode == 3 || m_op22_scope3d_reticle.empty() || smart_cast<const CWeaponBinoculars*>(this))
+        ps_pnv_mode == 2 || ps_pnv_mode == 3 || m_op22_scope3d_reticle.empty())
+        return false;
+    if (smart_cast<const CWeaponBinoculars*>(this) &&
+        (!route_active || iMagazineSize <= 0 || !Core.Features.test(xrCore::Feature::binoc_firing)))
         return false;
 
     const auto* hud = HudItemData();
@@ -1268,11 +1274,14 @@ void CWeapon::op22_UpdateScope3DProfile()
         m_op22_scope3d_optic = optic;
         m_op22_scope3d_zoom_step = op22_scope3d_zoom_steps;
         m_op22_scope3d_zoom_from_fov = 0.f;
+        m_op22_scope3d_zoom_exit_factor = 0.f;
         m_op22_scope3d_exit = false;
     }
 
     m_op22_scope3d_reticle = nullptr;
     m_op22_scope3d_zoom_variable = false;
+    m_op22_scope3d_zoom_switch = false;
+    m_op22_scope3d_zoom_stock = false;
     m_op22_scope3d_zoom_min = 0.f;
     m_op22_scope3d_zoom_max = 0.f;
 
@@ -1304,6 +1313,7 @@ void CWeapon::op22_UpdateScope3DProfile()
     constexpr auto variable_key = "op22_scope3d_zoom_variable";
     m_op22_scope3d_zoom_variable = READ_IF_EXISTS(pSettings, r_string, optic, variable_key, nullptr) &&
         pSettings->r_bool(optic, variable_key);
+    m_op22_scope3d_zoom_switch = READ_IF_EXISTS(pSettings, r_bool, optic, "op22_scope3d_zoom_switch", false);
     const auto read_magnification = [&](const char* key) {
         const auto value = READ_IF_EXISTS(pSettings, r_string, hud_sect, key, nullptr);
         const float factor = value ? float(atof(value)) : 0.f;
@@ -1311,6 +1321,8 @@ void CWeapon::op22_UpdateScope3DProfile()
     };
     m_op22_scope3d_zoom_min = read_magnification("op22_scope3d_zoom_min");
     m_op22_scope3d_zoom_max = read_magnification("op22_scope3d_zoom_max");
+    m_op22_scope3d_zoom_stock = m_op22_scope3d_zoom_max == 0.f &&
+        READ_IF_EXISTS(pSettings, r_bool, optic, "op22_scope3d_zoom_stock", false);
 }
 
 static float op22_Scope3DFovForMagnification(float magnification)
@@ -1323,8 +1335,12 @@ Fvector2 CWeapon::op22_Scope3DZoomRange() const
 {
     // At FOV 75 the measured configurations reach 43.42x. Keep headroom above the old 12x cap.
     constexpr float max_magnification = 50.f;
+    if (m_op22_scope3d_zoom_stock)
+        return {};
+
+    const bool adjustable = m_op22_scope3d_zoom_variable || m_op22_scope3d_zoom_switch;
     float maximum = m_op22_scope3d_zoom_max;
-    if (maximum == 0.f && m_op22_scope3d_zoom_variable)
+    if (maximum == 0.f && adjustable)
     {
         maximum = m_fScopeZoomFactor;
         if (!Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system))
@@ -1340,7 +1356,7 @@ Fvector2 CWeapon::op22_Scope3DZoomRange() const
     maximum = std::min(maximum, max_magnification);
     float minimum = m_op22_scope3d_zoom_min;
     if (minimum == 0.f || minimum >= maximum)
-        minimum = m_op22_scope3d_zoom_variable ? std::max(1.f, maximum / 3.f) : 1.f;
+        minimum = adjustable ? std::max(1.f, maximum / 3.f) : 1.f;
     return {minimum, maximum};
 }
 
@@ -1364,6 +1380,10 @@ float CWeapon::op22_Scope3DVariableZoomFov(const Fvector2& range) const // OP22 
 // OP22 (02.12 scope3d v2) Use the last optical zoom on exit after the stock factor is reset.
 float CWeapon::op22_Scope3DZoomFactor() const
 {
+    // OP22 (03.12 scope3d all) Stock dynamic zoom resets its live factor in OnZoomOut.
+    if (m_op22_scope3d_zoom_stock)
+        return IsZoomed() ? GetZoomFactor() : m_op22_scope3d_zoom_exit_factor;
+
     // OP22 (03.12 scope3d v4 variable zoom) Continue the same optical transition through ADS entry and exit.
     if (const auto range = op22_Scope3DZoomRange(); range.y > 1.f) // OP22 (03.12 scope3d all)
     {
@@ -1539,14 +1559,16 @@ bool CWeapon::Action(s32 cmd, u32 flags)
             return false;
 
         // OP22 (03.12 scope3d all) An eligible fixed optic consumes the zoom command without changing factor.
-        if (op22_Scope3DEligible())
+        if (!m_op22_scope3d_zoom_stock && op22_Scope3DEligible())
         {
             const auto range = op22_Scope3DZoomRange();
             if (range.y <= 1.f)
                 return true;
 
             const int direction = cmd == kWPN_ZOOM_INC ? 1 : -1;
-            const int step = std::clamp(m_op22_scope3d_zoom_step + direction, 0, op22_scope3d_zoom_steps);
+            const int step = m_op22_scope3d_zoom_switch
+                ? (direction > 0 ? op22_scope3d_zoom_steps : 0)
+                : std::clamp(m_op22_scope3d_zoom_step + direction, 0, op22_scope3d_zoom_steps);
             if (step != m_op22_scope3d_zoom_step)
             {
                 m_op22_scope3d_zoom_from_fov = g_op22_scope3d_zoom_smooth > 0.f ? op22_Scope3DVariableZoomFov(range) : 0.f;
@@ -2005,7 +2027,11 @@ void CWeapon::OnZoomOut()
 {
     // OP22 (03.12 scope3d all) Only exit through 3D if ADS was using it, before clearing the alternate sight.
     if (IsZoomed())
+    {
         m_op22_scope3d_exit = op22_Scope3DEligible();
+        if (m_op22_scope3d_zoom_stock)
+            m_op22_scope3d_zoom_exit_factor = GetZoomFactor(); // OP22 (03.12 scope3d all)
+    }
     is_second_zoom_offset_enabled = false; // OP22: every aim starts from the main sight
     m_fZoomFactor = Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system) ? 1.f : g_fov;
 
@@ -2187,7 +2213,7 @@ bool CWeapon::ready_to_kill() const { return (!IsMisfire() && ((GetState() == eI
 // Получить индекс текущих координат худа
 u8 CWeapon::GetCurrentHudOffsetIdx() const
 {
-    if (g_op22_scope3d && IsZoomed() && op22_Scope3DEligible()) // OP22 (02.12 scope3d v2) Use the scope_zoom_* target on entry.
+    if (IsZoomed() && op22_Scope3DEligible()) // OP22 (02.12 scope3d v2) Use the scope_zoom_* target on entry.
         return hud_item_measures::m_hands_offset_type_aim_scope;
 
     if (IsZoomed())
@@ -2709,7 +2735,8 @@ void CWeapon::update_visual_bullet_textures(const bool forced)
 
 void CWeapon::on_a_hud_attach()
 {
-    inherited::on_a_hud_attach();
+    if (!m_op22_keep_motion_on_hud_attach) // OP22 (03.12 scope3d all) Avoid restarting a copied or missing clip.
+        inherited::on_a_hud_attach();
 
     VisMask new_mask;
     new_mask.set_all();

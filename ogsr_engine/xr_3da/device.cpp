@@ -290,7 +290,7 @@ void CRenderDevice::OnCameraUpdated(bool from_actor)
 // OP22 (02.12 scope3d v2) An absolute pilot value below one degree still means degrees.
 float CRenderDevice::GetHudFovDegrees() const
 {
-    if (g_op22_scope3d && op22_scope3d_absolute_hud_fov)
+    if ((g_op22_scope3d || op22_scope3d_hold_routed_hud_fov) && op22_scope3d_absolute_hud_fov)
         return psHUD_FOV;
     return psHUD_FOV <= 1.f ? psHUD_FOV * fFOV : psHUD_FOV;
 }

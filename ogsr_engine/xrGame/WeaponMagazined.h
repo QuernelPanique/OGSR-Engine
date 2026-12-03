@@ -228,6 +228,11 @@ protected:
     shared_str op22_LookSection() const;
     void op22_ApplyLook();
 
+    // OP22 (03.12 scope3d all) Resolve on addon changes; synchronize the console switch outside ADS.
+    shared_str op22_FindScope3DHud() const;
+    bool op22_ResolveScope3DHud();
+    bool op22_SyncScope3DHud();
+
 public:
     bool op22_Looks() const { return m_op22_looks; }
     void op22_SetCurScope(const shared_str& s) { m_op22_cur_scope = s; }

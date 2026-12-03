@@ -279,13 +279,14 @@ void CActor::cam_Update(float dt, float fFOV)
     */
 
     // OP22 (03.12 scope3d all) FOV follows ADS; the renderer decides whether to suppress the 2D overlay.
-    const auto* weapon = g_op22_scope3d && eacFirstEye == cam_active ? smart_cast<CWeapon*>(inventory().ActiveItem()) : nullptr;
+    const auto* weapon = eacFirstEye == cam_active ? smart_cast<CWeapon*>(inventory().ActiveItem()) : nullptr;
     const bool scope3d = weapon && weapon->op22_Scope3DEligible();
 
     // HUD FOV Update --#SM+#--
     if (this == Level().CurrentControlEntity())
     {
         Device.op22_scope3d_absolute_hud_fov = scope3d; // OP22 (02.12 scope3d v2)
+        Device.op22_scope3d_hold_routed_hud_fov = scope3d && weapon->op22_Scope3DRoutedHudActive(); // OP22 (03.12 scope3d all)
         auto pItem = smart_cast<CHudItem*>(inventory().ActiveItem());
         auto pDet = smart_cast<CHudItem*>(inventory().ItemFromSlot(DETECTOR_SLOT));
         if (eacFirstEye == cam_active)

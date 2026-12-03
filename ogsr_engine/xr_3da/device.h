@@ -74,6 +74,7 @@ public:
     Fvector2 op22_scope3d_glass_eye{};
     float op22_scope3d_blend{}; // OP22 (02.12 scope3d v2) Peripheral effect during the ADS transition.
     bool op22_scope3d_absolute_hud_fov{}; // OP22 (02.12 scope3d v2) The pilot's HUD FOV is already in degrees.
+    bool op22_scope3d_hold_routed_hud_fov{}; // OP22 (03.12 scope3d all) Keep the current routed HUD FOV through ADS exit.
     u32 op22_scope3d_frame{u32(-1)};
     // OP22 (03.12 scope3d all) Submission and UI visibility are decided separately from mask coverage.
     u32 op22_scope3d_submit_frame{u32(-1)};

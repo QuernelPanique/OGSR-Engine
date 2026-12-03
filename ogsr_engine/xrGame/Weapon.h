@@ -60,6 +60,10 @@ public:
     virtual void render_hud_mode(u32 context_id, IRenderable* root) override;
     virtual void OnDrawUI();
     virtual bool need_renderable();
+    bool op22_Scope3DRoutedHudActive() const // OP22 (03.12 scope3d all)
+    {
+        return !m_op22_scope3d_hud_route.empty() && hud_sect == m_op22_scope3d_hud_route;
+    }
     bool op22_Scope3DEligible() const; // OP22 (02.12 scope3d v2) Entry, full ADS and exit blend.
     float op22_Scope3DZoomFactor() const; // OP22 (03.12 scope3d v4 variable zoom) Current optical factor, before ADS blend, for eligible scopes.
     // OP22 (03.12 scope3d v3) Reticle data for the physical aperture.
@@ -240,10 +244,16 @@ protected:
     float m_fZoomFactor;
     // OP22 (03.12 scope3d all) Resolve the profile after InitAddons and after changing the effective HUD.
     void op22_UpdateScope3DProfile();
+    // OP22 (03.12 scope3d all) Explicit HUD route, derived from the mounted optic.
+    shared_str m_op22_scope3d_hud_route, m_op22_scope3d_stock_hud;
+    bool m_op22_keep_motion_on_hud_attach{};
     shared_str m_op22_scope3d_optic;
     shared_str m_op22_scope3d_reticle;
     bool m_op22_scope3d_exit{};
     bool m_op22_scope3d_zoom_variable{};
+    bool m_op22_scope3d_zoom_switch{}; // OP22 (03.12 scope3d all) Two positions, at the ends of the optical range.
+    bool m_op22_scope3d_zoom_stock{};
+    float m_op22_scope3d_zoom_exit_factor{};
     float m_op22_scope3d_zoom_max{};
     float m_op22_scope3d_zoom_min{};
     static constexpr int op22_scope3d_zoom_steps = 4; // OP22 (03.12 scope3d v4 variable zoom) Five stops.

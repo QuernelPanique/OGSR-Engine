@@ -373,7 +373,7 @@ void attachable_hud_item::update(bool bForce)
 
     // OP22 (03.12 scope3d all) Offset along the measured, animated axis. Keep the pilot console calibration.
     const float eye_relief = g_op22_scope3d_eye * (m_op22_scope3d_eye_relief / 0.06f);
-    if (g_op22_scope3d && m_op22_scope3d_lens && (eye_relief > 0.f || g_op22_scope3d_entry_axis > EPS))
+    if (m_op22_scope3d_lens && (eye_relief > 0.f || g_op22_scope3d_entry_axis > EPS))
     {
         const auto* weapon = smart_cast<CWeapon*>(m_parent_hud_item);
         if (weapon && weapon->op22_Scope3DEligible())
@@ -416,6 +416,13 @@ void attachable_hud_item::update(bool bForce)
 player_hud_motion* attachable_hud_item::find_motion(const shared_str& name)
 { 
     return m_hand_motions.find_motion(name); 
+}
+
+player_hud_motion* attachable_hud_item::find_motion_alias(const shared_str& name)
+{
+    string256 key;
+    xr_sprintf(key, "%s%s", name.c_str(), m_attach_place_idx == 1 && UI()->is_widescreen() ? "_16x9" : "");
+    return find_motion(key);
 }
 
 void attachable_hud_item::setup_firedeps(firedeps& fd)
@@ -479,7 +486,7 @@ bool attachable_hud_item::need_renderable() { return m_parent_hud_item->need_ren
 void attachable_hud_item::render(u32 context_id, IRenderable* root)
 {
     // OP22 (03.12 scope3d all) Only the active weapon can submit aperture data for this frame.
-    const auto* weapon = g_op22_scope3d && m_op22_scope3d_lens ? smart_cast<CWeapon*>(m_parent_hud_item) : nullptr;
+    const auto* weapon = m_op22_scope3d_lens ? smart_cast<CWeapon*>(m_parent_hud_item) : nullptr;
     if (weapon && Device.op22_scope3d_submit_frame != Device.dwFrame && weapon->op22_Scope3DEligible())
     {
         Device.op22_scope3d_submit_frame = Device.dwFrame;
@@ -922,6 +929,86 @@ void attachable_hud_item::op22_LoadScope3D()
     m_op22_scope3d_down.crossproduct(m_op22_scope3d_right, m_op22_scope3d_axis);
     m_op22_scope3d_bone = bone;
     m_op22_scope3d_lens = lens;
+}
+
+// OP22 (03.12 scope3d all) Keep the running HUD clip (including its random variant and playback speed).
+// The hand models are shared, so their tracks stay in place when the attachment layout matches.
+bool attachable_hud_item::op22_CopyMotion(attachable_hud_item& source, const shared_str& alias, const CMotionDef*& md)
+{
+    if (m_attach_place_idx != source.m_attach_place_idx || m_has_separated_hands != source.m_has_separated_hands)
+        return false;
+
+    if (md)
+    {
+        const auto* from = source.find_motion_alias(alias);
+        const auto* to = find_motion_alias(alias);
+        if (!from || !to || from->m_base_name != to->m_base_name || from->m_additional_name != to->m_additional_name)
+            return false;
+    }
+
+    auto* from = source.m_model->dcast_PKinematicsAnimated();
+    auto* to = m_model->dcast_PKinematicsAnimated();
+    if (from == to)
+        return true;
+    if (!from || !to)
+        return false;
+
+    struct Track
+    {
+        const CBlend* blend{};
+        MotionID motion;
+    };
+    std::array<Track, MAX_PARTS> tracks;
+    const CMotionDef* next_def = m_has_separated_hands ? md : nullptr;
+    for (u16 part = 0; part < tracks.size(); ++part)
+    {
+        if (from->partitions().part(part).Name != to->partitions().part(part).Name)
+            return false;
+
+        for (u32 i = from->LL_PartBlendsCount(part); i > 0; --i)
+        {
+            const auto* blend = from->LL_PartBlend(part, i - 1);
+            if (!blend || blend->channel != 0 || blend->blend_state() != CBlend::eAccrue)
+                continue;
+
+            const auto name = from->LL_MotionDefName_dbg(blend->motionID).first;
+            const auto motion = name ? to->ID_Cycle_Safe(name) : MotionID{};
+            if (!motion.valid())
+                return false;
+
+            tracks[part] = {blend, motion};
+            if (!m_has_separated_hands && from->LL_GetMotionDef(blend->motionID) == md)
+                next_def = to->LL_GetMotionDef(motion);
+            break;
+        }
+    }
+    if (md && !next_def)
+        return false;
+
+    if (m_has_separated_hands)
+    {
+        auto& root = m_model->LL_GetBoneInstance(m_model->LL_GetBoneRoot());
+        root.set_callback_overwrite(TRUE);
+        root.mTransform.identity();
+    }
+    for (u16 part = 0; part < tracks.size(); ++part)
+    {
+        const auto& track = tracks[part];
+        if (!track.blend)
+        {
+            to->LL_CloseCycle(part);
+            continue;
+        }
+        auto* blend = to->PlayCycle(part, track.motion, FALSE);
+        blend->speed = track.blend->speed;
+        blend->playing = track.blend->playing;
+        if (track.blend->timeTotal > 0.f)
+            blend->timeCurrent = track.blend->timeCurrent * (blend->timeTotal / track.blend->timeTotal);
+    }
+    m_op22_filter.var = source.m_op22_filter.var;
+    m_model->CalculateBones_Invalidate();
+    md = next_def;
+    return true;
 }
 
 u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, BOOL bMixIn, const CMotionDef*& md, bool randomAnim, float speed)
@@ -1723,7 +1810,7 @@ void player_hud::attach_item(CHudItem* item)
     pi->m_parent_hud_item = item;
 }
 
-void player_hud::detach_item_idx(u16 idx)
+void player_hud::detach_item_idx(u16 idx, bool keep_hands)
 {
     if (!attached_item(idx))
         return;
@@ -1735,7 +1822,7 @@ void player_hud::detach_item_idx(u16 idx)
     m_attached_items[idx]->m_parent_hud_item = nullptr;
     m_attached_items[idx] = nullptr;
 
-    if (hasHands)
+    if (hasHands && !keep_hands) // OP22 (03.12 scope3d all) A matching HUD swap reuses the active hand tracks.
     {
         if (idx == 1)
         {
@@ -1779,14 +1866,14 @@ void player_hud::detach_item_idx(u16 idx)
     }*/
 }
 
-void player_hud::detach_item(CHudItem* item)
+void player_hud::detach_item(CHudItem* item, bool keep_hands)
 {
     if (nullptr == item->HudItemData())
         return;
 
     u16 item_idx = item->HudItemData()->m_attach_place_idx;
     if (m_attached_items[item_idx] == item->HudItemData())
-        detach_item_idx(item_idx);
+        detach_item_idx(item_idx, keep_hands);
 }
 
 void player_hud::calc_transform(u16 attach_slot_idx, const Fmatrix& offset, Fmatrix& result)

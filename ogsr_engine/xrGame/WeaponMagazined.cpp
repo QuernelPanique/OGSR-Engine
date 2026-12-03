@@ -673,6 +673,7 @@ void CWeaponMagazined::UpdateCL()
     if (H_Parent() && !ParentIsActor() && (strapped_mode() || IsHidden()))
         return;
 
+    op22_SyncScope3DHud(); // OP22 (03.12 scope3d all) Apply a deferred console switch after ADS.
     inherited::UpdateCL();
     float dt = Device.fTimeDelta;
 
@@ -1057,6 +1058,7 @@ void CWeaponMagazined::switch2_Hidden()
 }
 void CWeaponMagazined::switch2_Showing()
 {
+    op22_SyncScope3DHud(); // OP22 (03.12 scope3d all) The switch can change while this weapon is holstered.
     PlaySound(sndShow, get_LastFP());
 
     SetPending(TRUE);
@@ -1530,7 +1532,8 @@ void CWeaponMagazined::InitAddons()
         LoadLights(*cNameSect(), "");
     }
 
-    inherited::InitAddons();
+    if (!op22_ResolveScope3DHud()) // OP22 (03.12 scope3d all) Refresh even when the optic shares the current HUD.
+        inherited::InitAddons();
     callback(GameObject::eOnAddonInit)(1);
 
     m_fZoomFactor = CurrentZoomFactor();
@@ -1752,6 +1755,7 @@ void CWeaponMagazined::OnMotionMark(u32 state, const motion_marks& M)
 
 void CWeaponMagazined::OnZoomIn()
 {
+    op22_SyncScope3DHud(); // OP22 (03.12 scope3d all) Also handle a switch just before ADS input.
     inherited::OnZoomIn();
 
     if (GetState() == eIdle)
@@ -1932,7 +1936,7 @@ void CWeaponMagazined::op22_ApplyLook()
         }
     }
 
-    if (pSettings->line_exist(look, "hud"))
+    if (m_op22_scope3d_stock_hud.empty() && pSettings->line_exist(look, "hud"))
     {
         const shared_str hud = pSettings->r_string(look, "hud");
         if (hud != hud_sect)
@@ -1953,12 +1957,88 @@ void CWeaponMagazined::op22_ApplyLook()
         is_second_zoom_offset_enabled = false;
 }
 
+// OP22 (03.12 scope3d all) Routes are keyed by the exact item section, including _ctv.
+shared_str CWeaponMagazined::op22_FindScope3DHud() const
+{
+    if (!IsScopeAttached() || (ScopeAttachable() && GetScopeName().empty()))
+        return {};
+    if (smart_cast<const CWeaponBinoculars*>(this) &&
+        (iMagazineSize <= 0 || !Core.Features.test(xrCore::Feature::binoc_firing)))
+        return {};
+
+    const xr_string key = xr_string("op22_scope3d_hud_for_") + (ScopeAttachable() ? GetScopeName().c_str() : "builtin");
+    const shared_str hud = READ_IF_EXISTS(pSettings, r_string, cNameSect(), key.c_str(), nullptr);
+    if (hud.empty() || hud.equal("none") || !pSettings->section_exist(hud))
+        return {};
+    return hud;
+}
+
+bool CWeaponMagazined::op22_ResolveScope3DHud()
+{
+    const shared_str route = op22_FindScope3DHud();
+    if (route.empty() && m_op22_scope3d_stock_hud.empty())
+        return false;
+
+    const shared_str look = m_op22_looks ? op22_LookSection() : cNameSect();
+    const shared_str fallback = m_op22_scope3d_stock_hud.empty() ? hud_sect : m_op22_scope3d_stock_hud;
+    m_op22_scope3d_stock_hud = READ_IF_EXISTS(pSettings, r_string, look, "hud", fallback.c_str());
+    m_op22_scope3d_hud_route = route == m_op22_scope3d_stock_hud ? shared_str{} : route;
+    return op22_SyncScope3DHud();
+}
+
+bool CWeaponMagazined::op22_SyncScope3DHud()
+{
+    if (m_op22_scope3d_stock_hud.empty())
+        return false;
+
+    const bool routed = !m_op22_scope3d_hud_route.empty();
+    const shared_str hud = routed && g_op22_scope3d ? m_op22_scope3d_hud_route : m_op22_scope3d_stock_hud;
+    if (hud == hud_sect)
+    {
+        if (!routed)
+            m_op22_scope3d_stock_hud = nullptr;
+        return false;
+    }
+
+    auto* previous = HudItemData();
+    if (previous && (IsZoomed() || IsRotatingFromZoom()))
+        return false; // OP22 (03.12 scope3d all) Finish lowering the current HUD before swapping it.
+
+    auto* next = previous ? g_player_hud->create_hud_item(hud) : nullptr;
+    bool missing_motion = false;
+    if (previous)
+    {
+        const bool keep_motion = next->op22_CopyMotion(*previous, m_current_motion, m_current_motion_def);
+        missing_motion = m_current_motion_def && !next->find_motion_alias(m_current_motion);
+        m_op22_keep_motion_on_hud_attach = keep_motion || missing_motion;
+        g_player_hud->detach_item(this, keep_motion);
+    }
+
+    hud_sect = hud;
+    op22_ReloadHud();
+    if (previous)
+    {
+        g_player_hud->attach_item(this);
+        m_op22_keep_motion_on_hud_attach = false;
+        dwFP_Frame = u32(-1);
+        next->m_upd_firedeps_frame = u32(-1);
+        if (missing_motion && GetState() == eIdle)
+            PlayAnimIdle();
+    }
+
+    if (!routed)
+        m_op22_scope3d_stock_hud = nullptr;
+    op22_UpdateScope3DProfile();
+    UpdateHUDAddonsVisibility();
+    return true;
+}
+
 // OP22: флаги обвесов выставил скрипт (set_addon_flags) - пересчитать прицел и вид
 void CWeaponMagazined::op22_AfterAddonsChange()
 {
-    if (!m_op22_looks)
+    if (!m_op22_looks && m_op22_scope3d_stock_hud.empty() && op22_FindScope3DHud().empty())
     {
-        inherited::op22_AfterAddonsChange(); // OP22 (03.12 scope3d all) Refresh even without op22_scope_looks.
+        inherited::op22_AfterAddonsChange(); // OP22 (03.12 scope3d all) Legacy sections without a route.
         return;
     }
     if (!IsScopeAttached())

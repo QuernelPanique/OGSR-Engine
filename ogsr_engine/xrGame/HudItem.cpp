@@ -631,12 +631,7 @@ bool CHudItem::AnimationExist(const char* anim_name) const
 {
     if (HudItemData())
     {
-        string256 anim_name_r;
-        bool is_16x9 = UI()->is_widescreen();
-        u16 attach_place_idx = HudItemData()->m_attach_place_idx;
-        xr_sprintf(anim_name_r, "%s%s", anim_name, (attach_place_idx == 1 && is_16x9) ? "_16x9" : "");
-        player_hud_motion* anm = HudItemData()->find_motion(anim_name_r);
-        if (anm)
+        if (HudItemData()->find_motion_alias(anim_name))
             return true;
     }
     else // Third person
@@ -1418,7 +1413,7 @@ void CHudItem::UpdateHudAdditional(Fmatrix& trans, const bool need_update_collis
     Fvector zr_rot = hi->m_measures.m_hands_offset[hud_item_measures::m_hands_offset_rot][idx];
 
     // OP22 (02.12 scope3d v2) Blend the pilot pose with the same factor as both projections.
-    const auto* weapon = g_op22_scope3d && hi->m_op22_scope3d_lens ? smart_cast<CWeapon*>(this) : nullptr;
+    const auto* weapon = hi->m_op22_scope3d_lens ? smart_cast<CWeapon*>(this) : nullptr;
     const bool scope3d = weapon && weapon->op22_Scope3DEligible();
     // OP22 (03.12 scope3d v4 axial entry) Keep raw ADS for camera, HUD FOV and weapon state.
     const bool axial_entry = scope3d && g_op22_scope3d_entry_axis > EPS;
