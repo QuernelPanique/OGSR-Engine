@@ -5,8 +5,10 @@
 #include <cmath> // OP22 (03.12 scope3d v3) Validate the optical zoom used by FFP.
 #include "op22_options.h" // OP22
 #include "ui/UIStatic.h" // OP22: живой 2D-прицел
+#include "../Layers/xrRender/xrRender_console.h" // OP22 (03.12 scope3d all) ps_pnv_mode
 
 #include "Weapon.h"
+#include "WeaponBinoculars.h" // OP22 (03.12 scope3d all)
 #include "ParticlesObject.h"
 #include "entity_alive.h"
 #include "player_hud.h"
@@ -354,17 +356,6 @@ void CWeapon::Load(LPCSTR section)
     m_bIgnoreScopeTexture = !!READ_IF_EXISTS(pSettings, r_bool, section, "ignore_scope_texture", false);
 
     m_fZoomRotateTime = READ_IF_EXISTS(pSettings, r_float, hud_sect, "zoom_rotate_time", ROTATION_TIME);
-
-    // OP22 (03.12 scope3d v4 variable zoom) The shared pilot HUD opts in without changing either 2D scope section.
-    m_op22_scope3d_zoom_max = READ_IF_EXISTS(pSettings, r_float, hud_sect, "op22_scope3d_zoom_max", 0.f);
-    if (!std::isfinite(m_op22_scope3d_zoom_max) || m_op22_scope3d_zoom_max <= 1.f || m_op22_scope3d_zoom_max > 12.f)
-        m_op22_scope3d_zoom_max = 0.f;
-    // OP22 (03.12 scope3d v4 variable zoom) User: 2.2-6.5x, the low end is a key; first entry at the maximum (as 3.291).
-    m_op22_scope3d_zoom_min = READ_IF_EXISTS(pSettings, r_float, hud_sect, "op22_scope3d_zoom_min", 1.f);
-    if (!std::isfinite(m_op22_scope3d_zoom_min) || m_op22_scope3d_zoom_min < 1.f || m_op22_scope3d_zoom_min >= m_op22_scope3d_zoom_max)
-        m_op22_scope3d_zoom_min = 1.f;
-    m_op22_scope3d_zoom_step = op22_scope3d_zoom_steps;
-    m_op22_scope3d_zoom_from_fov = 0.f;
 
     m_bScopeDynamicZoom = false;
     m_fScopeZoomFactor = 0;
@@ -858,6 +849,7 @@ void CWeapon::load(IReader& input_packet)
     inherited::load(input_packet);
     load_data(iAmmoElapsed, input_packet);
     load_data(m_flagsAddOnState, input_packet);
+    op22_UpdateScope3DProfile(); // OP22 (03.12 scope3d all) Restored addon flags can change aperture ownership.
     UpdateAddonsVisibility();
     load_data(m_ammoType, input_packet);
     load_data(m_bZoomMode, input_packet);
@@ -1246,10 +1238,12 @@ void CWeapon::render_hud_mode(u32 context_id, IRenderable* root)
     inherited::render_hud_mode(context_id, root);
 }
 
-// OP22 (02.12 scope3d v2) Retain the pilot through both directions of the ADS blend.
+// OP22 (03.12 scope3d all) The active first-person HUD and mounted optic elect the aperture owner.
 bool CWeapon::op22_Scope3DEligible() const
 {
-    if (!g_op22_scope3d || (!IsZoomed() && !IsRotatingFromZoom()) || !IsScopeAttached() || IsGrenadeMode())
+    if (!g_op22_scope3d || (!IsZoomed() && (!IsRotatingFromZoom() || !m_op22_scope3d_exit)) ||
+        !IsScopeAttached() || IsGrenadeMode() || is_second_zoom_offset_enabled ||
+        ps_pnv_mode == 2 || ps_pnv_mode == 3 || m_op22_scope3d_reticle.empty() || smart_cast<const CWeaponBinoculars*>(this))
         return false;
 
     const auto* hud = HudItemData();
@@ -1257,17 +1251,66 @@ bool CWeapon::op22_Scope3DEligible() const
         g_player_hud->script_override_item || !op22_opt("hud_weapon", true))
         return false;
 
-    const std::string_view weapon = cNameSect();
-    const std::string_view scope = GetScopeName();
-    const bool pilot = (weapon == "wpn_akm203_pso" && scope == "wpn_scope_lepoid") ||
-        (weapon == "wpn_akm203_pso_ctv" && scope == "wpn_scope_lepoid_ctv");
-    if (!pilot)
-        return false;
-
-    auto* actor = smart_cast<CActor*>(const_cast<CObject*>(H_Parent())); // OP22 (02.12 scope3d) const method
-    // UseScopeTexture is a read-only query with a non-const virtual interface.
+    const auto* actor = smart_cast<const CActor*>(H_Parent());
     return actor && actor->g_Alive() && actor->HUDview() && actor->inventory().ActiveItem() == this &&
         const_cast<CWeapon*>(this)->UseScopeTexture();
+}
+
+// OP22 (03.12 scope3d all) Resolve DDS and LTX once per addon/HUD change.
+void CWeapon::op22_UpdateScope3DProfile()
+{
+    shared_str optic;
+    if (IsScopeAttached())
+        optic = ScopeAttachable() ? GetScopeName() : cNameSect();
+
+    if (m_op22_scope3d_optic != optic)
+    {
+        m_op22_scope3d_optic = optic;
+        m_op22_scope3d_zoom_step = op22_scope3d_zoom_steps;
+        m_op22_scope3d_zoom_from_fov = 0.f;
+        m_op22_scope3d_exit = false;
+    }
+
+    m_op22_scope3d_reticle = nullptr;
+    m_op22_scope3d_zoom_variable = false;
+    m_op22_scope3d_zoom_min = 0.f;
+    m_op22_scope3d_zoom_max = 0.f;
+
+    if (optic.empty() || hud_sect.empty())
+        return;
+
+    constexpr auto enabled_key = "op22_scope3d_enabled";
+    if (!READ_IF_EXISTS(pSettings, r_string, hud_sect, enabled_key, nullptr) || !pSettings->r_bool(hud_sect, enabled_key))
+        return;
+
+    constexpr auto reticle_key = "op22_scope3d_reticle";
+    const char* reticle = READ_IF_EXISTS(pSettings, r_string, optic, reticle_key, nullptr);
+    if (!reticle && optic != cNameSect())
+        reticle = READ_IF_EXISTS(pSettings, r_string, cNameSect(), reticle_key, nullptr);
+    if (!reticle)
+        reticle = READ_IF_EXISTS(pSettings, r_string, hud_sect, reticle_key, nullptr);
+
+    string_path dds_path;
+    if (reticle && *reticle && xr_strlen(reticle) < sizeof(string_path))
+    {
+        string_path texture;
+        xr_strcpy(texture, reticle);
+        std::replace(texture, texture + xr_strlen(texture), '/', '\\');
+        xr_strlwr(texture);
+        if (FS.exist(dds_path, "$game_textures$", texture, ".dds"))
+            m_op22_scope3d_reticle = texture;
+    }
+
+    constexpr auto variable_key = "op22_scope3d_zoom_variable";
+    m_op22_scope3d_zoom_variable = READ_IF_EXISTS(pSettings, r_string, optic, variable_key, nullptr) &&
+        pSettings->r_bool(optic, variable_key);
+    const auto read_magnification = [&](const char* key) {
+        const auto value = READ_IF_EXISTS(pSettings, r_string, hud_sect, key, nullptr);
+        const float factor = value ? float(atof(value)) : 0.f;
+        return std::isfinite(factor) && factor >= 1.f ? factor : 0.f;
+    };
+    m_op22_scope3d_zoom_min = read_magnification("op22_scope3d_zoom_min");
+    m_op22_scope3d_zoom_max = read_magnification("op22_scope3d_zoom_max");
 }
 
 static float op22_Scope3DFovForMagnification(float magnification)
@@ -1275,9 +1318,35 @@ static float op22_Scope3DFovForMagnification(float magnification)
     return rad2deg(2.f * atanf(tanf(deg2rad(g_fov) * 0.5f) / magnification));
 }
 
-float CWeapon::op22_Scope3DVariableZoomFov() const
+// OP22 (03.12 scope3d all) Match Actor::currentFOV and the effective factor after op22_zoom_*.
+Fvector2 CWeapon::op22_Scope3DZoomRange() const
 {
-    const float magnification = m_op22_scope3d_zoom_min + (m_op22_scope3d_zoom_max - m_op22_scope3d_zoom_min) * (float(m_op22_scope3d_zoom_step) / op22_scope3d_zoom_steps);
+    // At FOV 75 the measured configurations reach 43.42x. Keep headroom above the old 12x cap.
+    constexpr float max_magnification = 50.f;
+    float maximum = m_op22_scope3d_zoom_max;
+    if (maximum == 0.f && m_op22_scope3d_zoom_variable)
+    {
+        maximum = m_fScopeZoomFactor;
+        if (!Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system))
+        {
+            if (!(maximum > 0.f && maximum < 240.f))
+                return {};
+            maximum = tanf(deg2rad(g_fov) * 0.5f) / tanf(deg2rad(maximum * 0.75f) * 0.5f);
+        }
+    }
+    if (!std::isfinite(maximum) || maximum <= 1.f)
+        return {};
+
+    maximum = std::min(maximum, max_magnification);
+    float minimum = m_op22_scope3d_zoom_min;
+    if (minimum == 0.f || minimum >= maximum)
+        minimum = m_op22_scope3d_zoom_variable ? std::max(1.f, maximum / 3.f) : 1.f;
+    return {minimum, maximum};
+}
+
+float CWeapon::op22_Scope3DVariableZoomFov(const Fvector2& range) const // OP22 (03.12 scope3d all)
+{
+    const float magnification = range.x + (range.y - range.x) * (float(m_op22_scope3d_zoom_step) / op22_scope3d_zoom_steps);
     const float target_fov = op22_Scope3DFovForMagnification(magnification);
     const float duration = g_op22_scope3d_zoom_smooth;
     if (duration <= 0.f || m_op22_scope3d_zoom_from_fov <= 0.f)
@@ -1296,18 +1365,15 @@ float CWeapon::op22_Scope3DVariableZoomFov() const
 float CWeapon::op22_Scope3DZoomFactor() const
 {
     // OP22 (03.12 scope3d v4 variable zoom) Continue the same optical transition through ADS entry and exit.
-    if (m_op22_scope3d_zoom_max > 1.f)
+    if (const auto range = op22_Scope3DZoomRange(); range.y > 1.f) // OP22 (03.12 scope3d all)
     {
-        const float fov = op22_Scope3DVariableZoomFov();
+        const float fov = op22_Scope3DVariableZoomFov(range);
         return Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system)
             ? tanf(deg2rad(g_fov) * 0.5f) / tanf(deg2rad(fov) * 0.5f)
             : fov / 0.75f;
     }
 
-    if (IsZoomed())
-        return GetZoomFactor();
-    if (m_op22_scope3d_zoom_out_factor > 0.f)
-        return m_op22_scope3d_zoom_out_factor;
+    // OP22 (03.12 scope3d all) Fixed 3D optics use the full stock factor, including during exit.
     return m_fScopeZoomFactor;
 }
 
@@ -1317,9 +1383,9 @@ float CWeapon::op22_Scope3DReticleScale() const
     const float current = op22_Scope3DZoomFactor();
     const bool ogse_zoom = Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system);
     float maximum = m_fScopeZoomFactor;
-    // OP22 (03.12 scope3d v4 variable zoom) Normalize the fitted reticle against the pilot's maximum, even on exit.
-    if (m_op22_scope3d_zoom_max > 1.f)
-        maximum = ogse_zoom ? m_op22_scope3d_zoom_max : op22_Scope3DFovForMagnification(m_op22_scope3d_zoom_max) / 0.75f;
+    // OP22 (03.12 scope3d all) Normalize the fitted reticle against the active optic's maximum.
+    if (const auto range = op22_Scope3DZoomRange(); range.y > 1.f)
+        maximum = ogse_zoom ? range.y : op22_Scope3DFovForMagnification(range.y) / 0.75f;
     if (!std::isfinite(current) || !std::isfinite(maximum) || current <= 0.f || maximum <= 0.f || current == maximum)
         return 1.f;
 
@@ -1472,14 +1538,18 @@ bool CWeapon::Action(s32 cmd, u32 flags)
         if (!IsZoomEnabled() || !IsZoomed() || !IsScopeAttached() || !(flags & CMD_START) || IsGrenadeMode())
             return false;
 
-        // OP22 (03.12 scope3d v4 variable zoom) Use the stock commands and consume the wheel even at a limit.
-        if (m_op22_scope3d_zoom_max > 1.f && op22_Scope3DEligible())
+        // OP22 (03.12 scope3d all) An eligible fixed optic consumes the zoom command without changing factor.
+        if (op22_Scope3DEligible())
         {
+            const auto range = op22_Scope3DZoomRange();
+            if (range.y <= 1.f)
+                return true;
+
             const int direction = cmd == kWPN_ZOOM_INC ? 1 : -1;
             const int step = std::clamp(m_op22_scope3d_zoom_step + direction, 0, op22_scope3d_zoom_steps);
             if (step != m_op22_scope3d_zoom_step)
             {
-                m_op22_scope3d_zoom_from_fov = g_op22_scope3d_zoom_smooth > 0.f ? op22_Scope3DVariableZoomFov() : 0.f;
+                m_op22_scope3d_zoom_from_fov = g_op22_scope3d_zoom_smooth > 0.f ? op22_Scope3DVariableZoomFov(range) : 0.f;
                 m_op22_scope3d_zoom_start_ms = Device.dwTimeGlobal;
                 m_op22_scope3d_zoom_step = step;
                 OnZoomChanged();
@@ -1894,12 +1964,7 @@ bool CWeapon::Activate(bool now)
 
 void CWeapon::InitAddons()
 {
-    // OP22 (03.12 scope3d v4 variable zoom) A newly mounted Leupold starts at the maximum.
-    if (m_op22_scope3d_zoom_max > 1.f && !IsScopeAttached())
-    {
-        m_op22_scope3d_zoom_step = op22_scope3d_zoom_steps;
-        m_op22_scope3d_zoom_from_fov = 0.f;
-    }
+    op22_UpdateScope3DProfile(); // OP22 (03.12 scope3d all)
 }
 
 float CWeapon::CurrentZoomFactor()
@@ -1938,10 +2003,10 @@ void CWeapon::OnZoomIn()
 
 void CWeapon::OnZoomOut()
 {
+    // OP22 (03.12 scope3d all) Only exit through 3D if ADS was using it, before clearing the alternate sight.
+    if (IsZoomed())
+        m_op22_scope3d_exit = op22_Scope3DEligible();
     is_second_zoom_offset_enabled = false; // OP22: every aim starts from the main sight
-    // OP22 (02.12 scope3d v2) Record before resetting the gameplay zoom on release.
-    if (g_op22_scope3d && IsZoomed() && op22_Scope3DEligible())
-        m_op22_scope3d_zoom_out_factor = m_fZoomFactor;
     m_fZoomFactor = Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system) ? 1.f : g_fov;
 
     if (m_bZoomMode)
@@ -2229,7 +2294,7 @@ void CWeapon::modify_holder_params(float& range, float& fov) const
 // раскрывается. Множитель op22_scope_live (0 - прежний вид: одна текстура _open после поворота к прицелу).
 float g_op22_scope_live = 1.f;
 
-void CWeapon::op22_DrawLiveScope()
+void CWeapon::op22_DrawLiveScope(bool draw_body) // OP22 (03.12 scope3d all)
 {
     float e = (m_fZoomRotationFactor - 0.35f) / 0.65f;
     clamp(e, 0.f, 1.f);
@@ -2303,7 +2368,7 @@ void CWeapon::op22_DrawLiveScope()
     m_op22_scope_lens->SetTextureColor(col);
     m_op22_scope_lens->Update();
     m_op22_scope_lens->Draw();
-    if (m_op22_scope_r > 0.f)
+    if (m_op22_scope_r > 0.f && !draw_body)
         return;
     const float bw = UI_BASE_WIDTH * 1.6f * s, bh = UI_BASE_HEIGHT * 1.6f * s;
     const float cx = UI_BASE_WIDTH * 0.5f + m_op22_eye.x * ux, cy = UI_BASE_HEIGHT * 0.5f + m_op22_eye.y * UI_BASE_HEIGHT;
@@ -2315,8 +2380,9 @@ void CWeapon::op22_DrawLiveScope()
 
 void CWeapon::OnDrawUI()
 {
-    // OP22 (02.12 scope3d v2) Skip the 2D overlay throughout the blend, including frames with a clipped lens.
-    if (op22_Scope3DEligible())
+    // OP22 (03.12 scope3d all) A render refusal leaves the active weapon's 2D overlay available this frame.
+    if (Device.op22_scope3d_submit_frame == Device.dwFrame && Device.op22_scope3d_owner == ID() &&
+        Device.op22_scope3d_hides_2d)
     {
         Device.op22_scope2d.w = 0.f;
         m_op22_live_frame = 0;
@@ -2327,7 +2393,10 @@ void CWeapon::OnDrawUI()
     {
         if (UseScopeTexture() && m_op22_scope_body && m_op22_scope_lens && g_op22_scope_live > 0.f) // OP22
         {
-            op22_DrawLiveScope();
+            // The live composite runs before UI. Draw the body here if a refusal had no queued 2D composite.
+            const bool had_composite = Device.op22_scope2d.w > 0.f && Device.op22_scope2d.z > 0.f &&
+                Device.dwFrame - Device.op22_scope2d_frame <= 1;
+            op22_DrawLiveScope(!had_composite && op22_Scope3DEligible());
             return;
         }
         if (UseScopeTexture() && !IsRotatingToZoom())
@@ -2492,7 +2561,9 @@ float CWeapon::GetHudFov()
         const float base_fov = UpdateHudFov(true);
         const float hip_fov = base_fov <= 1.f ? base_fov * g_fov : base_fov;
         const float blend = op22_NextZoomRotationFactor();
-        return hip_fov * (1.f - blend) + g_op22_scope3d_hudfov * blend;
+        // OP22 (03.12 scope3d all) Preserve the console calibration relative to the pilot's 18 degrees.
+        const float aim_fov = g_op22_scope3d_hudfov * (HudItemData()->m_op22_scope3d_hud_fov / 18.f);
+        return hip_fov * (1.f - blend) + aim_fov * blend;
     }
 
     const float last_nw_hf = inherited::GetHudFov(); // OP22 (02.12 scope3d v2)

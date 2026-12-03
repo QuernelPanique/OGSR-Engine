@@ -220,6 +220,10 @@ private:
     ref_shader s_fakescope; //crookr
     ref_shader s_op22_scope2d; // OP22: живой 2D-прицел
     ref_shader s_op22_scope3d; // OP22 (02.12 scope3d) Stencil, optics and reticle.
+    // OP22 (03.12 scope3d all) Texture bindings for the active optic and last rendered owner.
+    shared_str m_op22_scope3d_bound_texture;
+    ref_selement s_op22_scope3d_reticle_fit, s_op22_scope3d_reticle_flat;
+    u16 m_op22_scope3d_history_owner{};
     ref_rt rt_op22_scope3d_mask; // OP22 (02.12 scope3d) R8, in the render-resolution domain.
     ref_shader s_nightvision;
     ref_shader s_heatvision;
@@ -400,6 +404,7 @@ public:
 #endif
 
 private:
+    void op22_scope3d_bind_reticle(const shared_str& texture); // OP22 (03.12 scope3d all)
     void op22_scope3d_stencil(CBackend& cmd_list, bool stamp); // OP22 (02.12 scope3d)
     void RenderScreenTriangle(CBackend& cmd_list, const ref_rt& rt, ref_selement& sh, const std::function<void()>& lambda = dummy);
     void RenderScreenQuad(CBackend& cmd_list, const u32 w, u32 const h, const ref_rt& rt, ref_selement& sh, const std::function<void()>& lambda = dummy);

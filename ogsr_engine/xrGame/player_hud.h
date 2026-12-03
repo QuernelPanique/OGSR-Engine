@@ -19,7 +19,7 @@ struct Op22Scope3DEntry
     float pose;
     float extra_relief;
 };
-Op22Scope3DEntry op22_scope3d_entry(float ads);
+Op22Scope3DEntry op22_scope3d_entry(float ads, float entry_travel); // OP22 (03.12 scope3d all)
 
 struct motion_descr
 {
@@ -94,6 +94,7 @@ struct hud_item_measures
         m_hands_offset_type_alt_aim, // OP22: alt sight of NLC weapons
         m_hands_offset_type_size
     };
+    Fvector m_op22_scope3d_aim_pos{}, m_op22_scope3d_aim_rot{}; // OP22 (03.12 scope3d all) Dedicated 3D pose.
     Fvector m_hands_offset[m_hands_offset_size][m_hands_offset_type_size]{};
 
     u16 m_fire_bone;
@@ -312,8 +313,13 @@ public:
     u16 m_attach_place_idx{};
     hud_item_measures m_measures{};
     bool m_has_separated_hands{};
-    const IRenderVisual* m_op22_scope3d_lens{}; // OP22 (02.12 scope3d) Child of m_model.
-    u16 m_op22_scope3d_bone{BI_NONE}; // OP22 (02.12 scope3d) wpn_scope in this visual.
+    // OP22 (03.12 scope3d all) Measured aperture in the bound HUD visual.
+    const IRenderVisual* m_op22_scope3d_lens{};
+    u16 m_op22_scope3d_bone{BI_NONE};
+    Fvector m_op22_scope3d_center{}, m_op22_scope3d_axis{}, m_op22_scope3d_right{}, m_op22_scope3d_down{};
+    float m_op22_scope3d_radius{};
+    float m_op22_scope3d_hud_fov{18.f}, m_op22_scope3d_eye_relief{0.06f}, m_op22_scope3d_entry_travel{0.06f};
+    void op22_LoadScope3D();
 
     // runtime positioning
     Fmatrix m_attach_offset;

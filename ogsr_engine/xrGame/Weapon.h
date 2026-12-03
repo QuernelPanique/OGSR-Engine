@@ -185,7 +185,7 @@ public:
     const shared_str& GetGrenadeLauncherName() const { return m_sGrenadeLauncherName; }
     const shared_str& GetScopeName() const { return m_sScopeName; }
     void op22_ReloadHud() override; // OP22: параметры hud-секции оружия (кости, инерция прицеливания) - при смене hud
-    virtual void op22_AfterAddonsChange() {} // OP22: флаги обвесов выставлены скриптом (set_addon_flags)
+    virtual void op22_AfterAddonsChange() { op22_UpdateScope3DProfile(); } // OP22 (03.12 scope3d all) Script addon flags.
     const shared_str& GetSilencerName() const { return m_sSilencerName; }
 
     u8 GetAddonsState() const { return m_flagsAddOnState; };
@@ -238,16 +238,20 @@ protected:
     bool m_bZoomEnabled;
     //текущий фактор приближения
     float m_fZoomFactor;
-    float m_op22_scope3d_zoom_out_factor{}; // OP22 (02.12 scope3d v2) OnZoomOut resets the stock factor.
-    shared_str m_op22_scope3d_reticle; // OP22 (03.12 scope3d v3) DDS from the installed scope section.
-    // OP22 (03.12 scope3d v4 variable zoom) Session-local adjustment, separate from the stock 2D scope.
+    // OP22 (03.12 scope3d all) Resolve the profile after InitAddons and after changing the effective HUD.
+    void op22_UpdateScope3DProfile();
+    shared_str m_op22_scope3d_optic;
+    shared_str m_op22_scope3d_reticle;
+    bool m_op22_scope3d_exit{};
+    bool m_op22_scope3d_zoom_variable{};
     float m_op22_scope3d_zoom_max{};
-    float m_op22_scope3d_zoom_min{1.f};
+    float m_op22_scope3d_zoom_min{};
     static constexpr int op22_scope3d_zoom_steps = 4; // OP22 (03.12 scope3d v4 variable zoom) Five stops.
     float m_op22_scope3d_zoom_from_fov{};
     u32 m_op22_scope3d_zoom_start_ms{};
     int m_op22_scope3d_zoom_step{};
-    float op22_Scope3DVariableZoomFov() const;
+    Fvector2 op22_Scope3DZoomRange() const; // OP22 (03.12 scope3d all) Optical magnification (min, max).
+    float op22_Scope3DVariableZoomFov(const Fvector2& range) const;
     //текстура для снайперского прицела, в режиме приближения
     CUIWindow* m_UIScope;
     // OP22 (26.11): «живой» 2D-прицел (op22_scope_live): корпус с тенью окуляра (<сетка>_open_body) и стекло с сеткой
@@ -259,7 +263,7 @@ protected:
     float m_op22_bob{};
     u32 m_op22_live_frame{};
     float m_op22_scope_r{}; // радиус поля для оптики-шейдера (<сетка>_open_scope.ltx), 0 - только слои UI
-    void op22_DrawLiveScope();
+    void op22_DrawLiveScope(bool draw_body = false); // OP22 (03.12 scope3d all) UI fallback after a render refusal.
     //коэффициент увеличения прицеливания
     float m_fIronSightZoomFactor;
     //коэффициент увеличения прицела

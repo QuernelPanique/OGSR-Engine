@@ -373,7 +373,8 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
 */
 
     // OP22 (02.12 scope3d) Match render-sized jittered coverage to display-sized color.
-    const bool scope3d = g_op22_scope3d && Device.op22_scope3d_frame == Device.dwFrame;
+    const bool scope3d = Device.op22_scope3d_frame == Device.dwFrame &&
+        Device.op22_scope3d_hides_2d && !Device.op22_scope3d_offscreen; // OP22 (03.12 scope3d all)
     const Fvector2 scope3d_jitter{0.5f * ps_r_taa_jitter.x, -0.5f * ps_r_taa_jitter.y};
     const bool scope3d_reconstructed = temporalOutput || scope3d_taa;
     const Fvector4 scope3d_uv = scope3d_reconstructed
@@ -495,13 +496,10 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
     if (scope3d)
     {
         PIX_EVENT(scope3d_reticle);
-        // OP22 (03.12 scope3d v3) Bind the equipped scope's DDS, or reuse the original overlay.
-        ref_shader fitted;
-        if (ps_op22_scope3d_reticle_fit > 0.f && !Device.op22_scope3d_reticle_texture.empty())
-            fitted = GetCachedShader("op22_scope3d_reticle_fit", Device.op22_scope3d_reticle_texture.c_str());
-        if (fitted && fitted->E[0])
+        // OP22 (03.12 scope3d all) Both passes sample the current optic, including the fit=0 overlay.
+        if (ps_op22_scope3d_reticle_fit > 0.f && s_op22_scope3d_reticle_fit)
         {
-            RenderScreenTriangle(cmd_list, rt_base[0], fitted->E[0], [&]() {
+            RenderScreenTriangle(cmd_list, rt_base[0], s_op22_scope3d_reticle_fit, [&]() {
                 cmd_list.set_c("op22_scope3d_center", Device.op22_scope3d_center);
                 cmd_list.set_c("op22_scope3d_right", Device.op22_scope3d_right);
                 cmd_list.set_c("op22_scope3d_down", Device.op22_scope3d_down);
@@ -515,7 +513,7 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
         }
         else
         {
-            RenderScreenTriangle(cmd_list, rt_base[0], s_op22_scope3d->E[2], [&]() {
+            RenderScreenTriangle(cmd_list, rt_base[0], s_op22_scope3d_reticle_flat, [&]() {
                 // OP22 (03.12 scope3d v4 eyebox) The fallback reticle also clips against the disk-space pupil.
                 cmd_list.set_c("op22_scope3d_center", Device.op22_scope3d_center);
                 cmd_list.set_c("op22_scope3d_right", Device.op22_scope3d_right);

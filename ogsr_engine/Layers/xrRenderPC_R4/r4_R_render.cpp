@@ -286,6 +286,10 @@ void CRender::Render()
 
     PIX_EVENT(CRender_Render);
 
+    // OP22 (03.12 scope3d all) Clear UI acceptance even on skipped renders and repeated viewport renders.
+    Device.op22_scope3d_submit_frame = u32(-1);
+    Device.op22_scope3d_hides_2d = false;
+
     Target->BeginTemporalUpscaleInput();
     Target->u_setrt(cmd_list, Target->GetRenderWidth(), Target->GetRenderHeight(), nullptr, nullptr, nullptr, nullptr);
     rmNormal(cmd_list);
@@ -417,19 +421,35 @@ void CRender::Render()
         if (Details)
             Details->Render(cmd_list);
         {
-            // OP22 (02.12 scope3d) The pilot draws its opaque HUD while building the aperture.
+            // OP22 (03.12 scope3d all) Reset on coverage transitions and when a different weapon owns the mask.
             const bool had_scope3d = Device.op22_scope3d_frame != u32(-1) && Device.dwFrame - Device.op22_scope3d_frame == 1;
             const bool scope3d = g_op22_scope3d && Target->phase_op22_scope3d_hud(dsgraph);
-            if (scope3d != had_scope3d)
+            const bool owner_changed = scope3d && Device.op22_scope3d_owner != Target->m_op22_scope3d_history_owner;
+            if (scope3d != had_scope3d || owner_changed)
                 Target->ResetTemporalHistory();
+            if (scope3d)
+                Target->m_op22_scope3d_history_owner = Device.op22_scope3d_owner;
+            if (Device.op22_scope3d_hides_2d)
+                Device.op22_scope2d.w = 0.f;
             // OP22 (29.11 gamma): после wait_dynamic очередь глубины линз уже готова. Копируем по образцу xray-monolith (themrdemonized).
             if (!scope3d && (!ps_op22_scope_depth_lazy || !dsgraph.mapScopeHUD.empty())) // OP22 (02.12 scope3d)
             {
                 PIX_EVENT(copy_zbuffer_scope);
                 copy_scene_depth(Target->rt_tempzb);
             }
-            if (!scope3d) // OP22 (02.12 scope3d)
+            if (!scope3d)
+            {
+                // OP22 (03.12 scope3d all) A rejected mask submission still draws the ordinary lens material.
+                for (const auto& lens : dsgraph.mapOp22Scope3DLens)
+                {
+                    auto glass = lens.second;
+                    glass.se = glass.pVisual->shader->E[0]._get();
+                    if (glass.se)
+                        dsgraph.mapHUD.insert_anyway(lens.first, glass);
+                }
+                dsgraph.mapOp22Scope3DLens.clear();
                 dsgraph.r_dsgraph_render_hud();
+            }
             // OP22 (28.11 perf): глубину до отрисовки оптики читает только активный проход DOF.
             if (!ps_op22_skip_unused_dof_copy || Target->needs_dof())
             {

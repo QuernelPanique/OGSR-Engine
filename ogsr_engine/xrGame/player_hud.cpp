@@ -1,4 +1,6 @@
 #include "StdAfx.h"
+#include <cfloat> // OP22 (03.12 scope3d all)
+#include <cmath>
 #include "op22_options.h" // OP22
 #include "op22_hud_motion.h" // OP22: сглаживание поз, камера за действием
 #include "Weapon.h"
@@ -20,8 +22,35 @@ int g_op22_hud_blend = 1;
 
 namespace
 {
-// OP22 (02.12 scope3d v2) Report B's bind-space axis, from the ocular disk toward the objective.
-constexpr Fvector op22_scope3d_axis{0.f, -0.017452f, 0.999848f};
+// OP22 (03.12 scope3d all) Optional/invalid LTX values return false without the permissive r_float/r_fvector3 parsing.
+bool op22_scope3d_enabled(const shared_str& section)
+{
+    constexpr auto key = "op22_scope3d_enabled";
+    return READ_IF_EXISTS(pSettings, r_string, section, key, nullptr) && pSettings->r_bool(section, key);
+}
+
+bool op22_scope3d_read(const shared_str& section, const char* key, float& value)
+{
+    const char* text = READ_IF_EXISTS(pSettings, r_string, section, key, nullptr);
+    float parsed;
+    char extra;
+    if (!text || sscanf(text, "%f %c", &parsed, &extra) != 1 || !std::isfinite(parsed))
+        return false;
+    value = parsed;
+    return true;
+}
+
+bool op22_scope3d_read(const shared_str& section, const char* key, Fvector& value)
+{
+    const char* text = READ_IF_EXISTS(pSettings, r_string, section, key, nullptr);
+    Fvector parsed;
+    char extra;
+    if (!text || sscanf(text, "%f , %f , %f %c", &parsed.x, &parsed.y, &parsed.z, &extra) != 3 ||
+        !std::isfinite(parsed.x) || !std::isfinite(parsed.y) || !std::isfinite(parsed.z))
+        return false;
+    value = parsed;
+    return true;
+}
 
 enum
 {
@@ -292,7 +321,7 @@ bool attachable_hud_item::has_bone(const shared_str& bone_name)
 }
 
 // OP22 (03.12 scope3d v4 axial entry) Finish alignment before sliding along the animated axis.
-Op22Scope3DEntry op22_scope3d_entry(float ads)
+Op22Scope3DEntry op22_scope3d_entry(float ads, float entry_travel) // OP22 (03.12 scope3d all)
 {
     // At least 15% of the transition is needed to move the off-axis hip pose into alignment.
     const float fraction = _min(g_op22_scope3d_entry_axis, 0.85f);
@@ -300,7 +329,7 @@ Op22Scope3DEntry op22_scope3d_entry(float ads)
         return {ads, 0.f};
 
     const float approach = 1.f - fraction;
-    const float travel = 0.06f * fraction;
+    const float travel = entry_travel * fraction; // OP22 (03.12 scope3d all)
     if (ads >= approach)
     {
         const float u = (1.f - ads) / fraction;
@@ -342,19 +371,19 @@ void attachable_hud_item::update(bool bForce)
         op22_hud_filter_bones(ka->dcast_PKinematics(), m_op22_filter, m_parent_hud_item ? m_parent_hud_item->op22_HudPoseWeight() : 1.f);
     }
 
-    // OP22 (02.12 scope3d v2) Add eye relief to the blended pose in the animated scope's direction.
-    // OP22 (03.12 scope3d v4 axial entry) The extra approach also works with zero static relief.
-    if (g_op22_scope3d && (g_op22_scope3d_eye > 0.f || g_op22_scope3d_entry_axis > EPS) && m_op22_scope3d_lens)
+    // OP22 (03.12 scope3d all) Offset along the measured, animated axis. Keep the pilot console calibration.
+    const float eye_relief = g_op22_scope3d_eye * (m_op22_scope3d_eye_relief / 0.06f);
+    if (g_op22_scope3d && m_op22_scope3d_lens && (eye_relief > 0.f || g_op22_scope3d_entry_axis > EPS))
     {
         const auto* weapon = smart_cast<CWeapon*>(m_parent_hud_item);
         if (weapon && weapon->op22_Scope3DEligible())
         {
             Fvector axis;
-            m_model->LL_GetTransform_R(m_op22_scope3d_bone).transform_dir(axis, op22_scope3d_axis);
+            m_model->LL_GetTransform_R(m_op22_scope3d_bone).transform_dir(axis, m_op22_scope3d_axis);
             m_item_transform.transform_dir(axis);
             // OP22 (03.12 scope3d v4 axial entry) Preserve the old offset when the approach is disabled.
-            const auto entry = op22_scope3d_entry(weapon->GetZRotatingFactor());
-            m_item_transform.c.mad(axis.normalize_safe(), g_op22_scope3d_eye * entry.pose + entry.extra_relief);
+            const auto entry = op22_scope3d_entry(weapon->GetZRotatingFactor(), m_op22_scope3d_entry_travel);
+            m_item_transform.c.mad(axis.normalize_safe(), eye_relief * entry.pose + entry.extra_relief);
         }
     }
 
@@ -449,33 +478,49 @@ bool attachable_hud_item::need_renderable() { return m_parent_hud_item->need_ren
 
 void attachable_hud_item::render(u32 context_id, IRenderable* root)
 {
-    // OP22 (02.12 scope3d v2) Project the current disk and optical axis using the same HUD transform as the G-buffer.
-    if (g_op22_scope3d && m_op22_scope3d_lens)
+    // OP22 (03.12 scope3d all) Only the active weapon can submit aperture data for this frame.
+    const auto* weapon = g_op22_scope3d && m_op22_scope3d_lens ? smart_cast<CWeapon*>(m_parent_hud_item) : nullptr;
+    if (weapon && Device.op22_scope3d_submit_frame != Device.dwFrame && weapon->op22_Scope3DEligible())
     {
-        auto* weapon = smart_cast<CWeapon*>(m_parent_hud_item);
-        if (weapon && weapon->GetZRotatingFactor() > 0.f && weapon->op22_Scope3DEligible())
+        Device.op22_scope3d_submit_frame = Device.dwFrame;
+        Device.op22_scope3d_owner = weapon->ID();
+        Device.op22_scope3d_reticle_texture = weapon->op22_Scope3DReticle();
+        Device.op22_scope3d_blend = weapon->GetZRotatingFactor();
+        Device.op22_scope3d_offscreen = Device.op22_scope3d_blend <= 0.f;
+
+        if (!Device.op22_scope3d_offscreen)
         {
             Fmatrix mesh, clip;
             mesh.mul_43(m_item_transform, m_model->LL_GetTransform_R(m_op22_scope3d_bone));
             clip.mul(Device.mFullTransform_hud, mesh);
-            constexpr Fvector center{0.000616f, 0.034210f, 0.037248f};
-            constexpr float radius = 0.00880f;
+            const auto& center = m_op22_scope3d_center;
+            const auto& axis = m_op22_scope3d_axis;
+            const auto& right = m_op22_scope3d_right;
+            const auto& down = m_op22_scope3d_down;
+            const float radius = m_op22_scope3d_radius;
             auto& clip_center = Device.op22_scope3d_center;
             auto& clip_right = Device.op22_scope3d_right;
             auto& clip_down = Device.op22_scope3d_down;
             clip.transform(clip_center, Fvector4{center.x, center.y, center.z, 1.f});
-            clip.transform(clip_right, Fvector4{radius, 0.f, 0.f, 0.f});
-            clip.transform(clip_down, Fvector4{0.f, -op22_scope3d_axis.z * radius, op22_scope3d_axis.y * radius, 0.f});
+            clip.transform(clip_right, Fvector4{right.x * radius, right.y * radius, right.z * radius, 0.f});
+            clip.transform(clip_down, Fvector4{down.x * radius, down.y * radius, down.z * radius, 0.f});
 
-            // Conservatively reject coverage outside the clip volume, allowing for raster jitter.
+            // Keep the 3.294 clip test with a guard band for raster jitter.
             const float depth_extent = _abs(clip_right.w) + _abs(clip_down.w);
             const float clip_extent = (clip_center.w + depth_extent) * 1.01f;
-            if (clip_center.w > depth_extent + EPS && clip_center.z + _abs(clip_right.z) + _abs(clip_down.z) >= 0.f &&
-                _abs(clip_center.x) <= clip_extent + _abs(clip_right.x) + _abs(clip_down.x) &&
-                _abs(clip_center.y) <= clip_extent + _abs(clip_right.y) + _abs(clip_down.y))
+            const auto finite_clip = [](const Fvector4& v) {
+                return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w);
+            };
+            const bool valid_projection = finite_clip(clip_center) && finite_clip(clip_right) && finite_clip(clip_down);
+            const bool in_view = clip_center.w > depth_extent + EPS &&
+                clip_center.z + _abs(clip_right.z) + _abs(clip_down.z) >= 0.f &&
+                _abs(clip_center.x) <= clip_extent + _abs(clip_right.x) &&
+                _abs(clip_center.y) <= clip_extent + _abs(clip_down.y);
+            Device.op22_scope3d_offscreen = valid_projection && !in_view;
+            if (valid_projection && in_view)
             {
                 Fvector far_point;
-                far_point.mad(center, op22_scope3d_axis, 1000.f);
+                far_point.mad(center, axis, 1000.f);
                 Fvector4 far_clip;
                 clip.transform(far_clip, Fvector4{far_point.x, far_point.y, far_point.z, 1.f});
                 const float center_x = clip_center.x / clip_center.w;
@@ -489,21 +534,19 @@ void attachable_hud_item::render(u32 context_id, IRenderable* root)
                     right_screen.set(1.f, 0.f);
                 Device.op22_scope3d_reticle.set(far_clip.w > EPS ? far_clip.x / far_clip.w : center_x,
                     far_clip.w > EPS ? far_clip.y / far_clip.w : center_y, right_screen.x, right_screen.y);
-                // OP22 (03.12 scope3d v3) HUD transforms are camera-relative, so the eye is at the origin.
-                Fvector center_from_eye, disk_down;
+
+                Fvector center_from_eye, disk_right, disk_down;
                 mesh.transform_tiny(center_from_eye, center);
-                mesh.transform_dir(disk_down, Fvector{0.f, -op22_scope3d_axis.z, op22_scope3d_axis.y});
-                Device.op22_scope3d_glass_eye.set(-center_from_eye.dotproduct(mesh.i) / radius, -center_from_eye.dotproduct(disk_down) / radius);
-                Device.op22_scope3d_reticle_texture = weapon->op22_Scope3DReticle();
+                mesh.transform_dir(disk_right, right);
+                mesh.transform_dir(disk_down, down);
+                Device.op22_scope3d_glass_eye.set(-center_from_eye.dotproduct(disk_right) / radius, -center_from_eye.dotproduct(disk_down) / radius);
                 Device.op22_scope3d_reticle_scale = weapon->op22_Scope3DReticleScale();
-                Device.op22_scope3d_blend = weapon->GetZRotatingFactor();
                 Device.op22_scope3d_visual = m_op22_scope3d_lens;
             }
         }
     }
     ::Render->add_Visual(context_id, root, m_model->dcast_RenderVisual(), m_item_transform);
-    if (Device.op22_scope3d_visual) // OP22 (02.12 scope3d) Scope the tag to the owning HUD visual.
-        Device.op22_scope3d_visual = nullptr;
+    Device.op22_scope3d_visual = nullptr; // OP22 (03.12 scope3d all) Scope the tag to the owning HUD submission.
     debug_draw_firedeps();
     m_parent_hud_item->render_hud_mode(context_id, root);
 }
@@ -707,6 +750,21 @@ void hud_item_measures::load(const shared_str& sect_name, IKinematics* K)
         m_hands_offset[m_hands_offset_rot][m_hands_offset_type_aim_scope] = Fvector{pSettings->r_float(sect_name, val_name), pSettings->r_float(sect_name, val_name2)};
     else // OP22
         m_hands_offset[m_hands_offset_rot][m_hands_offset_type_aim_scope] = m_hands_offset[m_hands_offset_rot][m_hands_offset_type_aim];
+    // OP22 (03.12 scope3d all) Keep the stock ADS poses for 2D and grenade mode.
+    m_op22_scope3d_aim_pos = m_hands_offset[m_hands_offset_pos][m_hands_offset_type_aim_scope];
+    m_op22_scope3d_aim_rot = m_hands_offset[m_hands_offset_rot][m_hands_offset_type_aim_scope];
+    if (op22_scope3d_enabled(sect_name))
+    {
+        if (!is_16x9 || !op22_scope3d_read(sect_name, "op22_scope3d_aim_offset_16x9", m_op22_scope3d_aim_pos))
+            op22_scope3d_read(sect_name, "op22_scope3d_aim_offset", m_op22_scope3d_aim_pos);
+
+        Fvector rotation{};
+        if ((is_16x9 && op22_scope3d_read(sect_name, "op22_scope3d_aim_rotate_x_16x9", rotation.x) &&
+                op22_scope3d_read(sect_name, "op22_scope3d_aim_rotate_y_16x9", rotation.y)) ||
+            (op22_scope3d_read(sect_name, "op22_scope3d_aim_rotate_x", rotation.x) &&
+                op22_scope3d_read(sect_name, "op22_scope3d_aim_rotate_y", rotation.y)))
+            m_op22_scope3d_aim_rot = rotation;
+    }
     //
     xr_strconcat(val_name, "scope_grenade_zoom_offset", _prefix);
     if (is_16x9 && !pSettings->line_exist(sect_name, val_name))
@@ -813,14 +871,7 @@ void attachable_hud_item::load(const shared_str& sect_name)
     ::Render->shader_option_hud_loading(true);
     m_model = smart_cast<IKinematics*>(::Render->model_Create(m_visual_name.c_str()));
     m_model->dcast_RenderVisual()->MarkAsHot(false);
-    // OP22 (02.12 scope3d) Resolve the marker on load; addon state is checked separately.
-    m_op22_scope3d_lens = m_model->dcast_RenderVisual()->FindOp22Scope3DLens();
-    if (m_op22_scope3d_lens)
-    {
-        m_op22_scope3d_bone = m_model->LL_BoneID("wpn_scope");
-        if (m_op22_scope3d_bone == BI_NONE)
-            m_op22_scope3d_lens = nullptr;
-    }
+    op22_LoadScope3D(); // OP22 (03.12 scope3d all)
     ::Render->shader_option_hud_loading(false);
 
     m_attach_place_idx = READ_IF_EXISTS(pSettings, r_u16, sect_name, "attach_place_idx", 0);
@@ -828,6 +879,49 @@ void attachable_hud_item::load(const shared_str& sect_name)
 
     IKinematicsAnimated* animatedHudItem = smart_cast<IKinematicsAnimated*>(m_model);
     m_hand_motions.load(m_has_separated_hands, m_parent->Model(), animatedHudItem, sect_name);
+}
+
+// OP22 (03.12 scope3d all) Validate the measured lens once, before eligibility or rendering can use it.
+void attachable_hud_item::op22_LoadScope3D()
+{
+    if (!op22_scope3d_enabled(m_sect_name))
+        return;
+
+    const auto* lens = m_model->dcast_RenderVisual()->FindOp22Scope3DLens();
+    const auto bone_name = READ_IF_EXISTS(pSettings, r_string, m_sect_name, "op22_scope3d_lens_bone", nullptr);
+    const u16 bone = bone_name && *bone_name ? m_model->LL_BoneID(bone_name) : BI_NONE;
+    constexpr float basis_tolerance = 0.001f;
+    if (!lens || bone == BI_NONE ||
+        !op22_scope3d_read(m_sect_name, "op22_scope3d_lens_center", m_op22_scope3d_center) ||
+        !op22_scope3d_read(m_sect_name, "op22_scope3d_lens_axis", m_op22_scope3d_axis) ||
+        !op22_scope3d_read(m_sect_name, "op22_scope3d_lens_right", m_op22_scope3d_right) ||
+        !op22_scope3d_read(m_sect_name, "op22_scope3d_lens_radius", m_op22_scope3d_radius) ||
+        m_op22_scope3d_radius <= 0.f ||
+        _abs(m_op22_scope3d_axis.square_magnitude() - 1.f) > basis_tolerance ||
+        _abs(m_op22_scope3d_right.square_magnitude() - 1.f) > basis_tolerance ||
+        _abs(m_op22_scope3d_axis.dotproduct(m_op22_scope3d_right)) > basis_tolerance)
+    {
+        Msg("! [OP22 scope3d] [%s] %s: invalid lens geometry, bone or mask pass; using 2D",
+            m_sect_name.c_str(), m_visual_name.c_str());
+        return;
+    }
+
+    auto load_optional = [&](const char* key, float& value, float minimum, float maximum) {
+        if (!pSettings->line_exist(m_sect_name, key))
+            return;
+
+        float parsed;
+        if (op22_scope3d_read(m_sect_name, key, parsed) && parsed >= minimum && parsed < maximum)
+            value = parsed;
+        else
+            Msg("! [OP22 scope3d] [%s] invalid %s; using %g", m_sect_name.c_str(), key, value);
+    };
+    load_optional("op22_scope3d_hud_fov", m_op22_scope3d_hud_fov, EPS, 180.f);
+    load_optional("op22_scope3d_eye_relief", m_op22_scope3d_eye_relief, 0.f, FLT_MAX);
+    load_optional("op22_scope3d_entry_travel", m_op22_scope3d_entry_travel, 0.f, FLT_MAX);
+    m_op22_scope3d_down.crossproduct(m_op22_scope3d_right, m_op22_scope3d_axis);
+    m_op22_scope3d_bone = bone;
+    m_op22_scope3d_lens = lens;
 }
 
 u32 attachable_hud_item::anim_play(const shared_str& anm_name_b, BOOL bMixIn, const CMotionDef*& md, bool randomAnim, float speed)

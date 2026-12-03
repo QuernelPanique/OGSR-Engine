@@ -241,8 +241,8 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(IRenderable* root, dxRender_V
     // HUD rendering
     if (root && root->renderable_HUD())
     {
-        // OP22 (02.12 scope3d) Element 5 writes aperture coverage. Element 0 draws idle glass.
-        if (pVisual == Device.op22_scope3d_visual && phase == CRender::PHASE_NORMAL)
+        // OP22 (03.12 scope3d all) Only the current HUD submission can route E[5] to the aperture mask.
+        if (pVisual == Device.op22_scope3d_visual && Device.op22_scope3d_submit_frame == Device.dwFrame && phase == CRender::PHASE_NORMAL)
         {
             if (auto* mask = pVisual->shader->E[5]._get())
             {

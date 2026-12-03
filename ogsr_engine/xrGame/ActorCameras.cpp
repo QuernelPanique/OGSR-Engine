@@ -278,7 +278,7 @@ void CActor::cam_Update(float dt, float fFOV)
             return;
     */
 
-    // OP22 (02.12 scope3d v2) ADS already supplies a blended FOV. Retire any 2D composite queued by the previous UI frame.
+    // OP22 (03.12 scope3d all) FOV follows ADS; the renderer decides whether to suppress the 2D overlay.
     const auto* weapon = g_op22_scope3d && eacFirstEye == cam_active ? smart_cast<CWeapon*>(inventory().ActiveItem()) : nullptr;
     const bool scope3d = weapon && weapon->op22_Scope3DEligible();
 
@@ -286,8 +286,6 @@ void CActor::cam_Update(float dt, float fFOV)
     if (this == Level().CurrentControlEntity())
     {
         Device.op22_scope3d_absolute_hud_fov = scope3d; // OP22 (02.12 scope3d v2)
-        if (scope3d) // OP22 (02.12 scope3d v2)
-            Device.op22_scope2d.w = 0.f;
         auto pItem = smart_cast<CHudItem*>(inventory().ActiveItem());
         auto pDet = smart_cast<CHudItem*>(inventory().ItemFromSlot(DETECTOR_SLOT));
         if (eacFirstEye == cam_active)

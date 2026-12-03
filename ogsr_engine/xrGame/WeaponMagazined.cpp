@@ -1430,7 +1430,6 @@ void CWeaponMagazined::InitZoomParams(LPCSTR section, bool useTexture)
 
 void CWeaponMagazined::InitAddons()
 {
-    m_op22_scope3d_reticle = nullptr; // OP22 (03.12 scope3d v3) Drop the preceding addon's reticle.
     //////////////////////////////////////////////////////////////////////////
     // Прицел
     m_fIronSightZoomFactor = READ_IF_EXISTS(pSettings, r_float, cNameSect(), "ironsight_zoom_factor", 50.0f);
@@ -1443,18 +1442,6 @@ void CWeaponMagazined::InitAddons()
             // OP22: надетый прицел - из состояния ствола, место на иконке - из секции-вида (op22_scope_looks)
             if (m_op22_looks && m_op22_cur_scope.size() && std::find(m_allScopeNames.begin(), m_allScopeNames.end(), m_op22_cur_scope) != m_allScopeNames.end())
                 m_sScopeName = m_op22_cur_scope;
-
-            // OP22 (03.12 scope3d v3) The fitted pass is optional; do not bind the engine's missing-texture dummy.
-            const char* reticle = READ_IF_EXISTS(pSettings, r_string, m_sScopeName.c_str(), "op22_scope3d_reticle", nullptr);
-            if (!reticle) // OP22 (03.12 scope3d v3) Fallback: the weapon's HUD section that carries the lens disk.
-            {
-                const char* hud = READ_IF_EXISTS(pSettings, r_string, cNameSect(), "hud", nullptr);
-                if (hud && *hud && pSettings->section_exist(hud))
-                    reticle = READ_IF_EXISTS(pSettings, r_string, hud, "op22_scope3d_reticle", nullptr);
-            }
-            string_path reticle_path;
-            if (reticle && *reticle && FS.exist(reticle_path, "$game_textures$", reticle, ".dds"))
-                m_op22_scope3d_reticle = reticle;
 
             const shared_str op22_xy = m_op22_looks ? op22_LookSection() : cNameSect();
             m_iScopeX = pSettings->r_s32(op22_xy, "scope_x");
@@ -1954,6 +1941,7 @@ void CWeaponMagazined::op22_ApplyLook()
             if (in_hands)
                 g_player_hud->detach_item(this);
             hud_sect = hud;
+            op22_UpdateScope3DProfile(); // OP22 (03.12 scope3d all) Resolve the new HUD after the look switch.
             op22_ReloadHud();
             if (in_hands)
                 g_player_hud->attach_item(this);
@@ -1969,7 +1957,10 @@ void CWeaponMagazined::op22_ApplyLook()
 void CWeaponMagazined::op22_AfterAddonsChange()
 {
     if (!m_op22_looks)
+    {
+        inherited::op22_AfterAddonsChange(); // OP22 (03.12 scope3d all) Refresh even without op22_scope_looks.
         return;
+    }
     if (!IsScopeAttached())
         m_op22_cur_scope = nullptr;
     InitAddons();

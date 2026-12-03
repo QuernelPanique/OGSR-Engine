@@ -1426,14 +1426,12 @@ void CHudItem::UpdateHudAdditional(Fmatrix& trans, const bool need_update_collis
     if (scope3d)
     {
         m_fZoomRotationFactor = op22_NextZoomRotationFactor();
-        ads_pose = axial_entry ? op22_scope3d_entry(m_fZoomRotationFactor).pose : m_fZoomRotationFactor;
+        // OP22 (03.12 scope3d all) Blend toward the measured ADS pose for the effective HUD.
+        ads_pose = axial_entry ? op22_scope3d_entry(m_fZoomRotationFactor, hi->m_op22_scope3d_entry_travel).pose : m_fZoomRotationFactor;
         const auto hip = hud_item_measures::m_hands_offset_type_normal;
-        const auto aim = hud_item_measures::m_hands_offset_type_aim_scope;
         const auto& offsets = hi->m_measures.m_hands_offset;
-        current_difference[0].lerp(offsets[hud_item_measures::m_hands_offset_pos][hip],
-            offsets[hud_item_measures::m_hands_offset_pos][aim], ads_pose);
-        current_difference[1].lerp(offsets[hud_item_measures::m_hands_offset_rot][hip],
-            offsets[hud_item_measures::m_hands_offset_rot][aim], ads_pose);
+        current_difference[0].lerp(offsets[hud_item_measures::m_hands_offset_pos][hip], hi->m_measures.m_op22_scope3d_aim_pos, ads_pose);
+        current_difference[1].lerp(offsets[hud_item_measures::m_hands_offset_rot][hip], hi->m_measures.m_op22_scope3d_aim_rot, ads_pose);
         summary_offset.add(current_difference[0]);
     }
     //============= Поворот ствола во время аима =============//

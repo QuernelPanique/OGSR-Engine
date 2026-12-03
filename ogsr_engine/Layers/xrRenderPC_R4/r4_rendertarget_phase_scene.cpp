@@ -56,27 +56,81 @@ void CRenderTarget::op22_scope3d_stencil(CBackend& cmd_list, bool stamp)
     cmd_list.Render(D3DPT_TRIANGLELIST, 0, 0, 3, 0, 1);
 }
 
-// OP22 (02.12 scope3d) Keep the world G-buffer in the aperture, including world depth and motion vectors.
+// OP22 (03.12 scope3d all) Cache both reticle bindings. Copy E[2]'s state and replace just its DDS slot.
+void CRenderTarget::op22_scope3d_bind_reticle(const shared_str& texture)
+{
+    if (m_op22_scope3d_bound_texture == texture)
+        return;
+
+    m_op22_scope3d_bound_texture = texture;
+    s_op22_scope3d_reticle_fit = nullptr;
+    s_op22_scope3d_reticle_flat = nullptr;
+
+    const auto texture_slot = [](const ref_selement& element, const char* name) {
+        return element && !element->passes.empty() && element->passes[0]->constants
+            ? element->passes[0]->constants->get(name) : ref_constant{};
+    };
+    if (!texture_slot(s_op22_scope3d->E[0], "s_scope3d_mask") || !texture_slot(s_op22_scope3d->E[1], "s_scope3d_mask"))
+        return;
+
+    const ref_texture reticle = DEV->_CreateTexture(texture.c_str());
+    if (!reticle)
+        return;
+
+    reticle->Load();
+    if (!reticle->get_SRView())
+        return;
+
+    ref_shader fitted;
+    fitted.create("op22_scope3d_reticle_fit", texture.c_str());
+    if (fitted && texture_slot(fitted->E[0], "s_scope3d_reticle"))
+        s_op22_scope3d_reticle_fit = fitted->E[0];
+
+    const auto& flat = s_op22_scope3d->E[2];
+    const auto slot = texture_slot(flat, "s_scope3d_reticle");
+    if (!slot || slot->type != RC_dx10texture || !flat->passes[0]->T)
+        return;
+
+    const auto& original = *flat->passes[0]->T;
+    STextureList textures;
+    textures.assign(original.begin(), original.end());
+    const auto binding = std::find_if(textures.begin(), textures.end(),
+        [&](const auto& item) { return item.first == slot->samp.index; });
+    if (binding == textures.end())
+        return;
+    binding->second = reticle;
+
+    SPass pass = *flat->passes[0];
+    pass.dwFlags = 0;
+    pass.T = DEV->_CreateTextureList(textures);
+    ShaderElement element;
+    element.flags = flat->flags;
+    element.passes.push_back(DEV->_CreatePass(pass));
+    s_op22_scope3d_reticle_flat = DEV->_CreateElement(std::move(element));
+}
+
+// OP22 (03.12 scope3d all) Offscreen is an accepted frame without a mask. A missing pass is a render refusal.
 bool CRenderTarget::phase_op22_scope3d_hud(R_dsgraph_structure& dsgraph)
 {
-    if (dsgraph.mapOp22Scope3DLens.empty())
+    if (Device.op22_scope3d_submit_frame != Device.dwFrame || !dsgraph.mapScopeHUD.empty() ||
+        (!Device.op22_scope3d_offscreen && dsgraph.mapOp22Scope3DLens.empty()))
         return false;
-
-    // The pilot borrows the depth scratch target only when there is no native 3DSS depth pass.
-    if (!dsgraph.mapScopeHUD.empty())
-    {
-        dsgraph.mapOp22Scope3DLens.clear();
-        return false;
-    }
 
     if (!rt_op22_scope3d_mask)
         rt_op22_scope3d_mask.create("$user$op22_scope3d_mask", GetRenderWidth(), GetRenderHeight(), DXGI_FORMAT_R8_UNORM);
     if (!s_op22_scope3d)
         s_op22_scope3d.create("op22_scope3d");
-    if (!rt_op22_scope3d_mask || !rt_op22_scope3d_mask->pRT || !s_op22_scope3d ||
-        !s_op22_scope3d->E[0] || !s_op22_scope3d->E[1] || !s_op22_scope3d->E[2])
+    if (s_op22_scope3d && s_op22_scope3d->E[0] && s_op22_scope3d->E[1])
+        op22_scope3d_bind_reticle(Device.op22_scope3d_reticle_texture);
+
+    if (!rt_op22_scope3d_mask || !rt_op22_scope3d_mask->pRT || !rt_tempzb || !rt_tempzb->pZRT[dsgraph.context_id] ||
+        !s_op22_scope3d || !s_op22_scope3d->E[0] || !s_op22_scope3d->E[1] ||
+        (!s_op22_scope3d_reticle_flat && !(ps_op22_scope3d_reticle_fit > 0.f && s_op22_scope3d_reticle_fit)))
+        return false;
+
+    if (Device.op22_scope3d_offscreen)
     {
-        dsgraph.mapOp22Scope3DLens.clear();
+        Device.op22_scope3d_hides_2d = true;
         return false;
     }
 
@@ -98,5 +152,6 @@ bool CRenderTarget::phase_op22_scope3d_hud(R_dsgraph_structure& dsgraph)
     phase_scene_begin(cmd_list);
 
     Device.op22_scope3d_frame = Device.dwFrame;
+    Device.op22_scope3d_hides_2d = true;
     return true;
 }
