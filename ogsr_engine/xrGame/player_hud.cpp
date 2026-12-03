@@ -493,6 +493,7 @@ void attachable_hud_item::render(u32 context_id, IRenderable* root)
         Device.op22_scope3d_submit_frame = Device.dwFrame;
         Device.op22_scope3d_owner = weapon->ID();
         Device.op22_scope3d_reticle_texture = weapon->op22_Scope3DReticle();
+        Device.op22_scope3d_nightvision = weapon->op22_Scope3DNightVision(); // OP22 (03.12 scope3d nv)
         Device.op22_scope3d_blend = weapon->GetZRotatingFactor();
         Device.op22_scope3d_offscreen = Device.op22_scope3d_blend <= 0.f;
 

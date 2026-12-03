@@ -483,6 +483,16 @@ static class cl_op22_scope3d_glass2 final : public R_constant_setup
     }
 } binder_op22_scope3d_glass2;
 
+// OP22 (03.12 scope3d nv) x: night sight active and helmet NV off, y: strength. Thermal never reaches 3D.
+static class cl_op22_scope3d_nv final : public R_constant_setup
+{
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        const bool on = Device.op22_scope3d_nightvision && ps_pnv_mode == 0 && ps_op22_scope3d_nv > 0.f;
+        cmd_list.set_c(C, on ? 1.f : 0.f, on ? ps_op22_scope3d_nv : 0.f, 0.f, 0.f);
+    }
+} binder_op22_scope3d_nv;
+
 // OP22 (03.12 scope3d v4 glass) Opaque lens material in the HUD G-buffer.
 static class cl_op22_scope3d_glass_refl final : public R_constant_setup
 {
@@ -982,6 +992,7 @@ void CBlender_Compile::SetMapping() const
     r_Constant("op22_scope3d_glass", &binder_op22_scope3d_glass); // OP22 (03.12 scope3d v4 glass)
     r_Constant("op22_scope3d_glass_refl", &binder_op22_scope3d_glass_refl); // OP22 (03.12 scope3d v4 glass)
     r_Constant("op22_scope3d_glass2", &binder_op22_scope3d_glass2); // OP22 (03.12 scope3d v4.3 surface)
+    r_Constant("op22_scope3d_nv", &binder_op22_scope3d_nv); // OP22 (03.12 scope3d nv)
 
     // time
     r_Constant("timers", &binder_times);

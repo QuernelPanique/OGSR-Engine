@@ -68,6 +68,7 @@ public:
     float op22_Scope3DZoomFactor() const; // OP22 (03.12 scope3d v4 variable zoom) Current optical factor, before ADS blend, for eligible scopes.
     // OP22 (03.12 scope3d v3) Reticle data for the physical aperture.
     const shared_str& op22_Scope3DReticle() const { return m_op22_scope3d_reticle; }
+    bool op22_Scope3DNightVision() const { return m_op22_scope3d_nightvision; } // OP22 (03.12 scope3d nv)
     float op22_Scope3DReticleScale() const;
 
     virtual void OnH_B_Chield();
@@ -251,6 +252,7 @@ protected:
     shared_str m_op22_scope3d_reticle;
     bool m_op22_scope3d_exit{};
     bool m_op22_scope3d_zoom_variable{};
+    bool m_op22_scope3d_nightvision{}; // OP22 (03.12 scope3d nv) op22_scope3d_nightvision of the optic.
     bool m_op22_scope3d_zoom_switch{}; // OP22 (03.12 scope3d all) Two positions, at the ends of the optical range.
     bool m_op22_scope3d_zoom_stock{};
     float m_op22_scope3d_zoom_exit_factor{};

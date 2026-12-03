@@ -72,6 +72,7 @@ public:
     shared_str op22_scope3d_reticle_texture;
     float op22_scope3d_reticle_scale{1.f};
     Fvector2 op22_scope3d_glass_eye{};
+    bool op22_scope3d_nightvision{}; // OP22 (03.12 scope3d nv) The active optic is a night sight.
     float op22_scope3d_blend{}; // OP22 (02.12 scope3d v2) Peripheral effect during the ADS transition.
     bool op22_scope3d_absolute_hud_fov{}; // OP22 (02.12 scope3d v2) The pilot's HUD FOV is already in degrees.
     bool op22_scope3d_hold_routed_hud_fov{}; // OP22 (03.12 scope3d all) Keep the current routed HUD FOV through ADS exit.

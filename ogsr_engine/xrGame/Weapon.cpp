@@ -1280,6 +1280,7 @@ void CWeapon::op22_UpdateScope3DProfile()
 
     m_op22_scope3d_reticle = nullptr;
     m_op22_scope3d_zoom_variable = false;
+    m_op22_scope3d_nightvision = false; // OP22 (03.12 scope3d nv)
     m_op22_scope3d_zoom_switch = false;
     m_op22_scope3d_zoom_stock = false;
     m_op22_scope3d_zoom_min = 0.f;
@@ -1313,6 +1314,9 @@ void CWeapon::op22_UpdateScope3DProfile()
     constexpr auto variable_key = "op22_scope3d_zoom_variable";
     m_op22_scope3d_zoom_variable = READ_IF_EXISTS(pSettings, r_string, optic, variable_key, nullptr) &&
         pSettings->r_bool(optic, variable_key);
+    // OP22 (03.12 scope3d nv) Night sights show the image intensifier inside the lens only.
+    constexpr auto nv_key = "op22_scope3d_nightvision";
+    m_op22_scope3d_nightvision = READ_IF_EXISTS(pSettings, r_string, optic, nv_key, nullptr) && pSettings->r_bool(optic, nv_key);
     m_op22_scope3d_zoom_switch = READ_IF_EXISTS(pSettings, r_bool, optic, "op22_scope3d_zoom_switch", false);
     const auto read_magnification = [&](const char* key) {
         const auto value = READ_IF_EXISTS(pSettings, r_string, hud_sect, key, nullptr);

@@ -310,6 +310,7 @@ float ps_op22_scope3d_glass_tint = 0.45f;
 float ps_op22_scope3d_glass_refl = 0.55f;
 // OP22 (03.12 scope3d v4.3 surface) Glass you can see in full ADS: surface sheen and edge curvature.
 float ps_op22_scope3d_glass_sheen = 0.5f, ps_op22_scope3d_glass_curve = 1.f;
+float ps_op22_scope3d_nv = 0.95f; // OP22 (03.12 scope3d nv) Image intensifier strength inside the lens; user chose 0.95.
 int ps_op22_3dss_lazy_fsr = 1, ps_op22_aa_history_reset = 1;
 static int ps_op22_aa_auto_apply = 1; // OP22 (29.11 p1): применяем режим и качество AA на границе кадра.
 // OP22 (29.11 gamma): LDR-вход применяется вместе с настройками AA, CAS и глубина линзы переключаются по кадрам.
@@ -1245,6 +1246,7 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "op22_scope3d_glass_refl", &ps_op22_scope3d_glass_refl, 0.f, 1.f);
     CMD4(CCC_Float, "op22_scope3d_glass_sheen", &ps_op22_scope3d_glass_sheen, 0.f, 1.f); // OP22 (03.12 scope3d v4.3)
     CMD4(CCC_Float, "op22_scope3d_glass_curve", &ps_op22_scope3d_glass_curve, 0.f, 1.f); // OP22 (03.12 scope3d v4.3)
+    CMD4(CCC_Float, "op22_scope3d_nv", &ps_op22_scope3d_nv, 0.f, 1.35f); // OP22 (03.12 scope3d nv)
     CMD4(CCC_Integer, "op22_3dss_lazy_fsr", &ps_op22_3dss_lazy_fsr, 0, 1);
     CMD4(CCC_Integer, "op22_aa_history_reset", &ps_op22_aa_history_reset, 0, 1);
     CMD4(CCC_AAAutoApply, "op22_aa_auto_apply", &ps_op22_aa_auto_apply, 0, 1); // OP22 (29.11 p1): автоприменение AA.

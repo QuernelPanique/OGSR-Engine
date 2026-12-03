@@ -208,6 +208,7 @@ extern float ps_op22_scope3d_eyebox, ps_op22_scope3d_focus_blur; // OP22 (03.12 
 // OP22 (03.12 scope3d v4 glass)
 extern float ps_op22_scope3d_glass_edge, ps_op22_scope3d_glass_ca, ps_op22_scope3d_glass_tint, ps_op22_scope3d_glass_refl;
 extern float ps_op22_scope3d_glass_sheen, ps_op22_scope3d_glass_curve; // OP22 (03.12 scope3d v4.3)
+extern float ps_op22_scope3d_nv; // OP22 (03.12 scope3d nv)
 extern int ps_op22_aa_ldr_input, ps_op22_cas_direct, ps_op22_scope_depth_lazy; // OP22 (29.11 gamma): LDR-вход, прямой CAS, копия глубины линзы.
 extern int ps_op22_gpu_stats; // OP22: время фаз кадра на видеокарте в лог // OP22: высоты деталей земли из _bump#.a для параллакса
 extern int ps_op22_tex_async; // OP22 (29.11 gamma): очередь загрузки новых DDS во время игры.
