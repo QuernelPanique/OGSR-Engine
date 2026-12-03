@@ -300,22 +300,19 @@ Op22Scope3DEntry op22_scope3d_entry(float ads)
         return {ads, 0.f};
 
     const float approach = 1.f - fraction;
-    const float align = _max(0.f, approach - fraction);
     const float travel = 0.06f * fraction;
     if (ads >= approach)
     {
         const float u = (1.f - ads) / fraction;
         return {1.f, travel * u * u * (3.f - 2.f * u)};
     }
-    if (ads <= align)
-        return {ads, 0.f};
 
-    // Match the incoming pose speed and stop lateral motion at the start of the approach.
-    const float span = approach - align;
-    const float u = (ads - align) / span;
-    const float eased = u * u * (3.f - 2.f * u);
-    const float pose = align + (1.f - align) * eased + span * u * _sqr(1.f - u);
-    return {pose, travel * eased};
+    // OP22 (03.12 scope3d v4.1 entry ease) One monotone ease-out over the whole alignment: the old
+    // linear-then-catch-up curve sped the pose up 2.75x mid-way (user: "slow, then a sharp acceleration").
+    // Speed starts at 1.5/approach and only decreases, reaching zero where the axial slide begins.
+    const float t = ads / approach;
+    const float pose = 0.5f * t * (3.f - t * t);
+    return {pose, travel * pose};
 }
 
 void attachable_hud_item::update(bool bForce)
