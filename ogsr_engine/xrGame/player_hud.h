@@ -13,6 +13,14 @@ class CMotionDef;
 #include "op22_hud_motion.h" // OP22
 struct attachable_hud_item;
 
+// OP22 (03.12 scope3d v4 axial entry) Share the pose and ocular relief between both HUD stages.
+struct Op22Scope3DEntry
+{
+    float pose;
+    float extra_relief;
+};
+Op22Scope3DEntry op22_scope3d_entry(float ads);
+
 struct motion_descr
 {
     MotionID mid;

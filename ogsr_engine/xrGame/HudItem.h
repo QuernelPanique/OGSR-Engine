@@ -336,7 +336,8 @@ private:
     float m_op22_breath_phase{}, m_op22_breath_period{4.f}, m_op22_excite{};
     Fvector m_op22_var_pos{}, m_op22_var_pos_v{}, m_op22_var_rot{}, m_op22_var_rot_v{}, m_op22_var_tpos{}, m_op22_var_trot{};
     float m_op22_burst{}, m_op22_sag{}, m_op22_prev_zoom{}; // очередь (усталость плеча), прицеливание по дуге
-    void op22_UpdateProcedural(Fvector& offs, Fvector& rot, bool aiming, u32 moving_state);
+    // OP22 (03.12 scope3d v4 axial entry) Use the same alignment curve for the ADS arc and pivot.
+    void op22_UpdateProcedural(Fvector& offs, Fvector& rot, bool aiming, u32 moving_state, float ads_pose, bool axial_entry);
 
     // OP22 (27.11, 3.251): походка от шагов вместо синусоиды (op22_hud_gait)
     float m_op22_gait_phase{}, m_op22_gait_period{0.55f}, m_op22_gait_side{1.f}, m_op22_gait_amp{1.f}, m_op22_gait_last{-1.f};

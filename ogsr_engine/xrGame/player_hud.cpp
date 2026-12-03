@@ -291,6 +291,33 @@ bool attachable_hud_item::has_bone(const shared_str& bone_name)
     return (bone_id != BI_NONE);
 }
 
+// OP22 (03.12 scope3d v4 axial entry) Finish alignment before sliding along the animated axis.
+Op22Scope3DEntry op22_scope3d_entry(float ads)
+{
+    // At least 15% of the transition is needed to move the off-axis hip pose into alignment.
+    const float fraction = _min(g_op22_scope3d_entry_axis, 0.85f);
+    if (fraction <= EPS)
+        return {ads, 0.f};
+
+    const float approach = 1.f - fraction;
+    const float align = _max(0.f, approach - fraction);
+    const float travel = 0.06f * fraction;
+    if (ads >= approach)
+    {
+        const float u = (1.f - ads) / fraction;
+        return {1.f, travel * u * u * (3.f - 2.f * u)};
+    }
+    if (ads <= align)
+        return {ads, 0.f};
+
+    // Match the incoming pose speed and stop lateral motion at the start of the approach.
+    const float span = approach - align;
+    const float u = (ads - align) / span;
+    const float eased = u * u * (3.f - 2.f * u);
+    const float pose = align + (1.f - align) * eased + span * u * _sqr(1.f - u);
+    return {pose, travel * eased};
+}
+
 void attachable_hud_item::update(bool bForce)
 {
     if (!bForce && m_upd_firedeps_frame == Device.dwFrame)
@@ -319,7 +346,8 @@ void attachable_hud_item::update(bool bForce)
     }
 
     // OP22 (02.12 scope3d v2) Add eye relief to the blended pose in the animated scope's direction.
-    if (g_op22_scope3d && g_op22_scope3d_eye > 0.f && m_op22_scope3d_lens)
+    // OP22 (03.12 scope3d v4 axial entry) The extra approach also works with zero static relief.
+    if (g_op22_scope3d && (g_op22_scope3d_eye > 0.f || g_op22_scope3d_entry_axis > EPS) && m_op22_scope3d_lens)
     {
         const auto* weapon = smart_cast<CWeapon*>(m_parent_hud_item);
         if (weapon && weapon->op22_Scope3DEligible())
@@ -327,7 +355,9 @@ void attachable_hud_item::update(bool bForce)
             Fvector axis;
             m_model->LL_GetTransform_R(m_op22_scope3d_bone).transform_dir(axis, op22_scope3d_axis);
             m_item_transform.transform_dir(axis);
-            m_item_transform.c.mad(axis.normalize_safe(), g_op22_scope3d_eye * weapon->GetZRotatingFactor());
+            // OP22 (03.12 scope3d v4 axial entry) Preserve the old offset when the approach is disabled.
+            const auto entry = op22_scope3d_entry(weapon->GetZRotatingFactor());
+            m_item_transform.c.mad(axis.normalize_safe(), g_op22_scope3d_eye * entry.pose + entry.extra_relief);
         }
     }
 

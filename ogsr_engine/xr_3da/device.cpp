@@ -126,6 +126,8 @@ ENGINE_API BOOL g_bRendering = FALSE;
 extern ENGINE_API float psHUD_FOV;
 ENGINE_API int g_op22_scope3d = 0; // OP22 (02.12 scope3d) Shared by xrGame and R4.
 ENGINE_API float g_op22_scope3d_hudfov = 18.f, g_op22_scope3d_eye = 0.06f; // OP22 (02.12 scope3d v2) Degrees and meters.
+ENGINE_API float g_op22_scope3d_zoom_smooth = 0.12f; // OP22 (03.12 scope3d v4 variable zoom) Seconds per adjustment.
+ENGINE_API float g_op22_scope3d_entry_axis = 0.30f; // OP22 (03.12 scope3d v4 axial entry)
 
 u32 g_dwFPSlimit{};
 

@@ -301,6 +301,13 @@ float ps_op22_scope3d_reticle_fit = 0.98f;
 float ps_op22_scope3d_reticle_minpx = 1.f;
 int ps_op22_scope3d_reticle_ffp = 0;
 float ps_op22_scope3d_glass_coat = 0.55f;
+// OP22 (03.12 scope3d v4 eyebox and focus)
+float ps_op22_scope3d_eyebox = 1.f, ps_op22_scope3d_focus_blur = 0.55f;
+// OP22 (03.12 scope3d v4 glass) Independent strengths for the Leupold lens.
+float ps_op22_scope3d_glass_edge = 0.60f;
+float ps_op22_scope3d_glass_ca = 0.75f;
+float ps_op22_scope3d_glass_tint = 0.45f;
+float ps_op22_scope3d_glass_refl = 0.55f;
 int ps_op22_3dss_lazy_fsr = 1, ps_op22_aa_history_reset = 1;
 static int ps_op22_aa_auto_apply = 1; // OP22 (29.11 p1): применяем режим и качество AA на границе кадра.
 // OP22 (29.11 gamma): LDR-вход применяется вместе с настройками AA, CAS и глубина линзы переключаются по кадрам.
@@ -1219,11 +1226,21 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "op22_scope3d_follow", &ps_op22_scope3d_follow, 0, 1); // OP22 (02.12 scope3d v2)
     CMD4(CCC_Float, "op22_scope3d_hudfov", &g_op22_scope3d_hudfov, 2.f, 90.f); // OP22 (02.12 scope3d v2)
     CMD4(CCC_Float, "op22_scope3d_eye", &g_op22_scope3d_eye, 0.f, 0.4f); // OP22 (02.12 scope3d v2)
+    CMD4(CCC_Float, "op22_scope3d_zoom_smooth", &g_op22_scope3d_zoom_smooth, 0.f, 0.5f); // OP22 (03.12 scope3d v4 variable zoom)
     // OP22 (03.12 scope3d v3) Fitted reticle and lens coating.
     CMD4(CCC_Float, "op22_scope3d_reticle_fit", &ps_op22_scope3d_reticle_fit, 0.f, 1.5f);
     CMD4(CCC_Float, "op22_scope3d_reticle_minpx", &ps_op22_scope3d_reticle_minpx, 0.f, 3.f);
     CMD4(CCC_Integer, "op22_scope3d_reticle_ffp", &ps_op22_scope3d_reticle_ffp, 0, 1);
     CMD4(CCC_Float, "op22_scope3d_glass_coat", &ps_op22_scope3d_glass_coat, 0.f, 1.f);
+    // OP22 (03.12 scope3d v4 entry)
+    CMD4(CCC_Float, "op22_scope3d_entry_axis", &g_op22_scope3d_entry_axis, 0.f, 1.f);
+    CMD4(CCC_Float, "op22_scope3d_eyebox", &ps_op22_scope3d_eyebox, 0.f, 1.f);
+    CMD4(CCC_Float, "op22_scope3d_focus_blur", &ps_op22_scope3d_focus_blur, 0.f, 1.f);
+    // OP22 (03.12 scope3d v4 glass) Zero selects the corresponding 3.291 behavior.
+    CMD4(CCC_Float, "op22_scope3d_glass_edge", &ps_op22_scope3d_glass_edge, 0.f, 1.f);
+    CMD4(CCC_Float, "op22_scope3d_glass_ca", &ps_op22_scope3d_glass_ca, 0.f, 1.f);
+    CMD4(CCC_Float, "op22_scope3d_glass_tint", &ps_op22_scope3d_glass_tint, 0.f, 1.f);
+    CMD4(CCC_Float, "op22_scope3d_glass_refl", &ps_op22_scope3d_glass_refl, 0.f, 1.f);
     CMD4(CCC_Integer, "op22_3dss_lazy_fsr", &ps_op22_3dss_lazy_fsr, 0, 1);
     CMD4(CCC_Integer, "op22_aa_history_reset", &ps_op22_aa_history_reset, 0, 1);
     CMD4(CCC_AAAutoApply, "op22_aa_auto_apply", &ps_op22_aa_auto_apply, 0, 1); // OP22 (29.11 p1): автоприменение AA.

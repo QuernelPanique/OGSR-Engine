@@ -1023,7 +1023,8 @@ void CHudItem::op22_HudRecoilKick(float strength)
     m_op22_rec_rot_v.z += deg2rad(::Random.randFs(0.9f)) * s;
 }
 
-void CHudItem::op22_UpdateProcedural(Fvector& offs, Fvector& rot, bool aiming, u32 moving_state)
+// OP22 (03.12 scope3d v4 axial entry) The ADS pose can finish before the raw zoom factor.
+void CHudItem::op22_UpdateProcedural(Fvector& offs, Fvector& rot, bool aiming, u32 moving_state, float ads_pose, bool axial_entry)
 {
     float dt = Device.fTimeDelta;
     clamp(dt, 0.f, 0.05f);
@@ -1057,11 +1058,12 @@ void CHudItem::op22_UpdateProcedural(Fvector& offs, Fvector& rot, bool aiming, u
     if (g_op22_ads_arc > 0.f)
     {
         const float zf = m_fZoomRotationFactor;
-        const float arc = _sin(PI * zf) * g_op22_ads_arc;
+        // OP22 (03.12 scope3d v4 axial entry) No ADS roll or shoulder snap on the optical approach.
+        const float arc = axial_entry && ads_pose >= 1.f ? 0.f : _sin(PI * ads_pose) * g_op22_ads_arc;
         offs.y -= 0.010f * arc;
         offs.x -= 0.004f * arc;
         rot.z += deg2rad(3.f) * arc;
-        if (m_op22_prev_zoom < 0.999f && zf >= 0.999f)
+        if (!axial_entry && m_op22_prev_zoom < 0.999f && zf >= 0.999f)
         {
             m_op22_rec_pos_v.z -= 0.05f * g_op22_ads_arc; // досыл в плечо
             m_op22_rec_rot_v.x -= deg2rad(0.6f) * g_op22_ads_arc;
@@ -1268,7 +1270,7 @@ void CHudItem::op22_UpdateProcedural(Fvector& offs, Fvector& rot, bool aiming, u
     if (g_op22_hud_pivot > 0.f && rot.square_magnitude() > 1e-12f)
     {
         Fvector P;
-        P.lerp(m_op22_pivot[0], m_op22_pivot[1], m_fZoomRotationFactor);
+        P.lerp(m_op22_pivot[0], m_op22_pivot[1], ads_pose); // OP22 (03.12 scope3d v4 axial entry)
         P.mul(_min(g_op22_hud_pivot, 2.f));
         Fmatrix R, Rp;
         R.identity();
@@ -1417,16 +1419,21 @@ void CHudItem::UpdateHudAdditional(Fmatrix& trans, const bool need_update_collis
 
     // OP22 (02.12 scope3d v2) Blend the pilot pose with the same factor as both projections.
     const auto* weapon = g_op22_scope3d && hi->m_op22_scope3d_lens ? smart_cast<CWeapon*>(this) : nullptr;
-    if (weapon && weapon->op22_Scope3DEligible())
+    const bool scope3d = weapon && weapon->op22_Scope3DEligible();
+    // OP22 (03.12 scope3d v4 axial entry) Keep raw ADS for camera, HUD FOV and weapon state.
+    const bool axial_entry = scope3d && g_op22_scope3d_entry_axis > EPS;
+    float ads_pose;
+    if (scope3d)
     {
         m_fZoomRotationFactor = op22_NextZoomRotationFactor();
+        ads_pose = axial_entry ? op22_scope3d_entry(m_fZoomRotationFactor).pose : m_fZoomRotationFactor;
         const auto hip = hud_item_measures::m_hands_offset_type_normal;
         const auto aim = hud_item_measures::m_hands_offset_type_aim_scope;
         const auto& offsets = hi->m_measures.m_hands_offset;
         current_difference[0].lerp(offsets[hud_item_measures::m_hands_offset_pos][hip],
-            offsets[hud_item_measures::m_hands_offset_pos][aim], m_fZoomRotationFactor);
+            offsets[hud_item_measures::m_hands_offset_pos][aim], ads_pose);
         current_difference[1].lerp(offsets[hud_item_measures::m_hands_offset_rot][hip],
-            offsets[hud_item_measures::m_hands_offset_rot][aim], m_fZoomRotationFactor);
+            offsets[hud_item_measures::m_hands_offset_rot][aim], ads_pose);
         summary_offset.add(current_difference[0]);
     }
     //============= Поворот ствола во время аима =============//
@@ -1441,6 +1448,7 @@ void CHudItem::UpdateHudAdditional(Fmatrix& trans, const bool need_update_collis
             m_fZoomRotationFactor -= factor * 2.f;
 
         clamp(m_fZoomRotationFactor, 0.f, 1.f);
+        ads_pose = m_fZoomRotationFactor; // OP22 (03.12 scope3d v4 axial entry)
 
         if (!zr_offs.similar(current_difference[0], EPS))
             current_difference[0].lerp(current_difference[0], zr_offs, factor * 2.f);
@@ -1756,7 +1764,7 @@ void CHudItem::UpdateHudAdditional(Fmatrix& trans, const bool need_update_collis
 
     //=============== OP22: процедурная отдача и «дыхание» ===============//
     Fvector op22_offs{}, op22_rot{};
-    op22_UpdateProcedural(op22_offs, op22_rot, b_aiming, iMovingState);
+    op22_UpdateProcedural(op22_offs, op22_rot, b_aiming, iMovingState, ads_pose, axial_entry); // OP22 (03.12 scope3d v4 axial entry)
     summary_offset.add(op22_offs);
 
     //================ Применение эффектов ===============//

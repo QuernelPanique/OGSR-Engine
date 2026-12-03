@@ -381,6 +381,10 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
         : Fvector4{0.f, 0.f, scope3d_jitter.x, scope3d_jitter.y};
     // OP22 (02.12 scope3d v2) Both shaders use the same optical center. Follow off restores the camera axis.
     const Fvector4 scope3d_reticle = scope3d && ps_op22_scope3d_follow ? Device.op22_scope3d_reticle : Fvector4{0.f, 0.f, 1.f, 0.f};
+    // OP22 (03.12 scope3d v4 eyebox and focus) Share the current eye window with both reticle passes.
+    const auto& scope3d_eye = Device.op22_scope3d_glass_eye;
+    const float scope3d_ads = Device.op22_scope3d_blend;
+    const Fvector4 scope3d_entry{ps_op22_scope3d_eyebox, scope3d_ads, scope3d_eye.x, scope3d_eye.y};
     if (scope3d)
     {
         PIX_EVENT(scope3d_composite);
@@ -393,9 +397,11 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
             cmd_list.set_c("op22_scope3d_follow", float(ps_op22_scope3d_follow)); // OP22 (02.12 scope3d v2)
             cmd_list.set_c("op22_scope3d_look", ps_op22_scope3d_look * Device.op22_scope3d_blend); // OP22 (02.12 scope3d v2)
             // OP22 (03.12 scope3d v3) Ordinary NV follows this pass; thermal uses the old glass.
-            const float coat = need_heatvision ? 0.f : ps_op22_scope3d_glass_coat * Device.op22_scope3d_blend;
-            const auto& eye = Device.op22_scope3d_glass_eye;
-            cmd_list.set_c("op22_scope3d_glass_eye", eye.x, eye.y, coat, 0.f);
+            const float coat = need_heatvision ? 0.f : ps_op22_scope3d_glass_coat * scope3d_ads;
+            cmd_list.set_c("op22_scope3d_glass_eye", scope3d_eye.x, scope3d_eye.y, coat, 0.f);
+            // OP22 (03.12 scope3d v4 eyebox and focus)
+            cmd_list.set_c("op22_scope3d_entry", scope3d_entry);
+            cmd_list.set_c("op22_scope3d_focus_blur", ps_op22_scope3d_focus_blur * scope3d_ads);
         });
         HW.get_context(cmd_list.context_id)->CopyResource(rt_Postprocess_0->pSurface, rt_Generic_combine->pSurface);
         op22_gpu_mark("scope3d_composite");
@@ -501,6 +507,7 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
                 cmd_list.set_c("op22_scope3d_down", Device.op22_scope3d_down);
                 cmd_list.set_c("op22_scope3d_uv", scope3d_uv);
                 cmd_list.set_c("op22_scope3d_reticle", scope3d_reticle);
+                cmd_list.set_c("op22_scope3d_entry", scope3d_entry); // OP22 (03.12 scope3d v4 eyebox)
                 const float ffp_scale = ps_op22_scope3d_reticle_ffp ? Device.op22_scope3d_reticle_scale : 1.f;
                 cmd_list.set_c("op22_scope3d_fit_params", ps_op22_scope3d_reticle_fit, ffp_scale,
                     float(ps_op22_scope3d_follow), ps_op22_scope3d_reticle_minpx);
@@ -509,6 +516,11 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
         else
         {
             RenderScreenTriangle(cmd_list, rt_base[0], s_op22_scope3d->E[2], [&]() {
+                // OP22 (03.12 scope3d v4 eyebox) The fallback reticle also clips against the disk-space pupil.
+                cmd_list.set_c("op22_scope3d_center", Device.op22_scope3d_center);
+                cmd_list.set_c("op22_scope3d_right", Device.op22_scope3d_right);
+                cmd_list.set_c("op22_scope3d_down", Device.op22_scope3d_down);
+                cmd_list.set_c("op22_scope3d_entry", scope3d_entry);
                 cmd_list.set_c("op22_scope3d_uv", scope3d_uv);
                 cmd_list.set_c("op22_scope3d_reticle", scope3d_reticle); // OP22 (02.12 scope3d v2)
             });
