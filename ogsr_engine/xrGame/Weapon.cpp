@@ -1317,7 +1317,11 @@ void CWeapon::op22_UpdateScope3DProfile()
     // OP22 (03.12 scope3d nv) Night sights show the image intensifier inside the lens only.
     constexpr auto nv_key = "op22_scope3d_nightvision";
     m_op22_scope3d_nightvision = READ_IF_EXISTS(pSettings, r_string, optic, nv_key, nullptr) && pSettings->r_bool(optic, nv_key);
-    m_op22_scope3d_zoom_switch = READ_IF_EXISTS(pSettings, r_bool, optic, "op22_scope3d_zoom_switch", false);
+    // OP22 (04.12 review) r_bool on an empty value ("key =") crashes in strncpy_s; read as string first.
+    const auto read_flag = [&](const char* key) {
+        return READ_IF_EXISTS(pSettings, r_string, optic, key, nullptr) && pSettings->r_bool(optic, key);
+    };
+    m_op22_scope3d_zoom_switch = read_flag("op22_scope3d_zoom_switch");
     const auto read_magnification = [&](const char* key) {
         const auto value = READ_IF_EXISTS(pSettings, r_string, hud_sect, key, nullptr);
         const float factor = value ? float(atof(value)) : 0.f;
@@ -1326,7 +1330,7 @@ void CWeapon::op22_UpdateScope3DProfile()
     m_op22_scope3d_zoom_min = read_magnification("op22_scope3d_zoom_min");
     m_op22_scope3d_zoom_max = read_magnification("op22_scope3d_zoom_max");
     m_op22_scope3d_zoom_stock = m_op22_scope3d_zoom_max == 0.f &&
-        READ_IF_EXISTS(pSettings, r_bool, optic, "op22_scope3d_zoom_stock", false);
+        read_flag("op22_scope3d_zoom_stock");
 }
 
 static float op22_Scope3DFovForMagnification(float magnification)
@@ -1386,7 +1390,8 @@ float CWeapon::op22_Scope3DZoomFactor() const
 {
     // OP22 (03.12 scope3d all) Stock dynamic zoom resets its live factor in OnZoomOut.
     if (m_op22_scope3d_zoom_stock)
-        return IsZoomed() ? GetZoomFactor() : m_op22_scope3d_zoom_exit_factor;
+        // OP22 (04.12 review) A zero exit factor (profile reset mid exit) would give tan/0 -> FOV 180 in ogse_zoom.
+        return IsZoomed() || !(m_op22_scope3d_zoom_exit_factor > 0.f) ? GetZoomFactor() : m_op22_scope3d_zoom_exit_factor;
 
     // OP22 (03.12 scope3d v4 variable zoom) Continue the same optical transition through ADS entry and exit.
     if (const auto range = op22_Scope3DZoomRange(); range.y > 1.f) // OP22 (03.12 scope3d all)

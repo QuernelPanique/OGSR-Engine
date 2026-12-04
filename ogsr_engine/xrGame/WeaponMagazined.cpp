@@ -1058,7 +1058,7 @@ void CWeaponMagazined::switch2_Hidden()
 }
 void CWeaponMagazined::switch2_Showing()
 {
-    op22_SyncScope3DHud(); // OP22 (03.12 scope3d all) The switch can change while this weapon is holstered.
+    op22_SyncScope3DHud(true); // OP22 (03.12 scope3d all) The switch can change while this weapon is holstered; swap before the show anim.
     PlaySound(sndShow, get_LastFP());
 
     SetPending(TRUE);
@@ -1986,7 +1986,7 @@ bool CWeaponMagazined::op22_ResolveScope3DHud()
     return op22_SyncScope3DHud();
 }
 
-bool CWeaponMagazined::op22_SyncScope3DHud()
+bool CWeaponMagazined::op22_SyncScope3DHud(bool any_state)
 {
     if (m_op22_scope3d_stock_hud.empty())
         return false;
@@ -2003,6 +2003,10 @@ bool CWeaponMagazined::op22_SyncScope3DHud()
     auto* previous = HudItemData();
     if (previous && (IsZoomed() || IsRotatingFromZoom()))
         return false; // OP22 (03.12 scope3d all) Finish lowering the current HUD before swapping it.
+    // OP22 (04.12 review) Swapping mid reload/fire/sprint may leave the new model without the current clip
+    // (frozen pose); defer until idle - UpdateCL retries every frame. switch2_Showing swaps before PlayAnimShow.
+    if (previous && !any_state && GetState() != eIdle)
+        return false;
 
     auto* next = previous ? g_player_hud->create_hud_item(hud) : nullptr;
     bool missing_motion = false;
