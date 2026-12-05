@@ -252,6 +252,30 @@ Fvector2 CUIWeaponCellItem::op22_AddonIcon(eAddonType t, const shared_str& addon
     return off;
 }
 
+// OP22 (05.12 wicons): значки поверх иконки ствола (место - как у обвеса, в пикселях клетки 50)
+void CUIWeaponCellItem::op22_InitMarks(bool b_vertical)
+{
+    if (!m_op22_marks_loaded)
+    {
+        m_op22_marks_loaded = true;
+        for (int i = 0; i < 16; ++i)
+        {
+            string16 key;
+            xr_sprintf(key, "mark%d", i);
+            op22_Mark m;
+            if (!m.params.op22_LoadAddon(object()->cNameSect(), key, m.offset))
+                break;
+            m.s = xr_new<CUIStatic>();
+            m.s->SetAutoDelete(true);
+            AttachChild(m.s);
+            m.params.set_shader(m.s);
+            m_op22_marks.push_back(m);
+        }
+    }
+    for (auto& m : m_op22_marks)
+        InitAddon(m.s, m.params, m.offset, b_vertical);
+}
+
 void CUIWeaponCellItem::CreateIcon(eAddonType t, CIconParams& params)
 {
     if (GetIcon(t))
@@ -275,6 +299,8 @@ void CUIWeaponCellItem::Update()
     bool b = Heading();
     inherited::Update();
     bool bForceReInitAddons = (b != Heading());
+    if (!m_op22_marks_loaded || bForceReInitAddons) // OP22 (05.12 wicons)
+        op22_InitMarks(Heading());
 
     if (object()->SilencerAttachable())
     {
@@ -343,6 +369,7 @@ void CUIWeaponCellItem::OnAfterChild(CUIDragDropListEx* parent_list)
     CUIStatic* s_launcher = is_launcher() ? GetIcon(eLauncher) : NULL;
 
     InitAllAddons(s_silencer, s_scope, s_launcher, parent_list->GetVerticalPlacement());
+    op22_InitMarks(parent_list->GetVerticalPlacement()); // OP22 (05.12 wicons)
 }
 
 void CUIWeaponCellItem::InitAllAddons(CUIStatic* s_silencer, CUIStatic* s_scope, CUIStatic* s_launcher, bool b_vertical)
@@ -491,6 +518,13 @@ CUIDragItem* CUIWeaponCellItem::CreateDragItem()
     if (Heading())
         m_cell_size.set(m_cell_size.y, m_cell_size.x); // swap before
     InitAllAddons(s_silencer, s_scope, s_launcher, false);
+    if (!m_op22_marks_loaded) // OP22 (05.12 wicons): значки и на перетаскиваемой иконке
+        op22_InitMarks(Heading());
+    for (auto& m : m_op22_marks)
+    {
+        CUIStatic* ms = MakeAddonStatic(i, m.params);
+        InitAddon(ms, m.params, m.offset, false);
+    }
     if (Heading())
         m_cell_size.set(m_cell_size.y, m_cell_size.x); // swap after
 

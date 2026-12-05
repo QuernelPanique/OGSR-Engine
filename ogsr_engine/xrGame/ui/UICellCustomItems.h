@@ -61,6 +61,17 @@ protected:
     void InitAddon(CUIStatic* s, CIconParams& params, Fvector2 offset, bool b_rotate);
     Fvector2 op22_AddonIcon(eAddonType t, const shared_str& addon, CIconParams& params); // OP22 (05.12 wicons)
     void InitAllAddons(CUIStatic* s_silencer, CUIStatic* s_scope, CUIStatic* s_launcher, bool b_vertical);
+    // OP22 (05.12 wicons): значки старых иконок (звёздочка уникальных, значки артефактов Долговязого, подписи) поверх
+    // иконки-рендера: config\op22_wicons.ltx, [ствол] mark0..mark15 = <иконка>, x, y
+    struct op22_Mark
+    {
+        CUIStatic* s{};
+        CIconParams params;
+        Fvector2 offset{};
+    };
+    xr_vector<op22_Mark> m_op22_marks;
+    bool m_op22_marks_loaded{};
+    void op22_InitMarks(bool b_vertical);
     bool is_scope();
     bool is_silencer();
     bool is_launcher();
