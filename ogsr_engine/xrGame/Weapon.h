@@ -67,6 +67,8 @@ public:
         return !m_op22_scope3d_hud_route.empty() && hud_sect == m_op22_scope3d_hud_route;
     }
     bool op22_Scope3DEligible() const; // OP22 (02.12 scope3d v2) Entry, full ADS and exit blend.
+    // OP22 (05.12 MCX) Weapon with attachable scopes and its own model sight (op22_scope3d_hud_for_builtin), nothing mounted.
+    bool op22_BuiltinSightFree() const { return m_op22_builtin_route && ScopeAttachable() && !IsScopeAttached(); }
     float op22_Scope3DZoomFactor() const; // OP22 (03.12 scope3d v4 variable zoom) Current optical factor, before ADS blend, for eligible scopes.
     // OP22 (03.12 scope3d v3) Reticle data for the physical aperture.
     const shared_str& op22_Scope3DReticle() const { return m_op22_scope3d_reticle; }
@@ -256,6 +258,7 @@ protected:
     bool m_op22_keep_motion_on_hud_attach{};
     shared_str m_op22_scope3d_optic;
     shared_str m_op22_scope3d_reticle;
+    bool m_op22_builtin_route{}; // OP22 (05.12 MCX)
     // OP22 (05.12 scope3d preload) The first ADS used to queue a 22 MB reticle DDS and wait for it (16-39 ms).
     // Holding a UI shader with that texture from the weapon draw keeps the same CTexture loaded and ready.
     std::unique_ptr<FactoryPtr<IUIShader>> m_op22_scope3d_preload;

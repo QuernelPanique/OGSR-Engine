@@ -343,6 +343,7 @@ void CWeapon::Load(LPCSTR section)
 
     // информация о возможных апгрейдах и их визуализации в инвентаре
     m_eScopeStatus = (ALife::EWeaponAddonStatus)pSettings->r_s32(section, "scope_status");
+    m_op22_builtin_route = m_eScopeStatus == ALife::eAddonAttachable && pSettings->line_exist(section, "op22_scope3d_hud_for_builtin"); // OP22 (05.12 MCX)
     m_eSilencerStatus = (ALife::EWeaponAddonStatus)pSettings->r_s32(section, "silencer_status");
     m_eGrenadeLauncherStatus = (ALife::EWeaponAddonStatus)pSettings->r_s32(section, "grenade_launcher_status");
 
@@ -1288,7 +1289,7 @@ bool CWeapon::op22_Scope3DEligible() const
     const bool route_active = op22_Scope3DRoutedHudActive();
     const bool enabled = m_op22_scope3d_stock_hud.empty() ? g_op22_scope3d != 0 : route_active;
     if (!enabled || (!IsZoomed() && (!IsRotatingFromZoom() || !m_op22_scope3d_exit)) ||
-        !IsScopeAttached() || IsGrenadeMode() || is_second_zoom_offset_enabled ||
+        !(IsScopeAttached() || op22_BuiltinSightFree()) || IsGrenadeMode() || is_second_zoom_offset_enabled ||
         ps_pnv_mode == 2 || ps_pnv_mode == 3 || m_op22_scope3d_reticle.empty())
         return false;
     if (smart_cast<const CWeaponBinoculars*>(this) &&
@@ -1311,6 +1312,8 @@ void CWeapon::op22_UpdateScope3DProfile()
     shared_str optic;
     if (IsScopeAttached())
         optic = ScopeAttachable() ? GetScopeName() : cNameSect();
+    else if (op22_BuiltinSightFree()) // OP22 (05.12 MCX) the model's own sight while no scope is mounted
+        optic = cNameSect();
 
     if (m_op22_scope3d_optic != optic)
     {

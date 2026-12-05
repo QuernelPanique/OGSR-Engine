@@ -1960,13 +1960,14 @@ void CWeaponMagazined::op22_ApplyLook()
 // OP22 (03.12 scope3d all) Routes are keyed by the exact item section, including _ctv.
 shared_str CWeaponMagazined::op22_FindScope3DHud() const
 {
-    if (!IsScopeAttached() || (ScopeAttachable() && GetScopeName().empty()))
+    const bool builtin_free = op22_BuiltinSightFree(); // OP22 (05.12 MCX)
+    if (!builtin_free && (!IsScopeAttached() || (ScopeAttachable() && GetScopeName().empty())))
         return {};
     if (smart_cast<const CWeaponBinoculars*>(this) &&
         (iMagazineSize <= 0 || !Core.Features.test(xrCore::Feature::binoc_firing)))
         return {};
 
-    const xr_string key = xr_string("op22_scope3d_hud_for_") + (ScopeAttachable() ? GetScopeName().c_str() : "builtin");
+    const xr_string key = xr_string("op22_scope3d_hud_for_") + (ScopeAttachable() && !builtin_free ? GetScopeName().c_str() : "builtin");
     const shared_str hud = READ_IF_EXISTS(pSettings, r_string, cNameSect(), key.c_str(), nullptr);
     if (hud.empty() || hud.equal("none") || !pSettings->section_exist(hud))
         return {};
