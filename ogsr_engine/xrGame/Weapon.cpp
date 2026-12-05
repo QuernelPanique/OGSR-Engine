@@ -2604,17 +2604,21 @@ float CWeapon::GetHudFov()
     const float last_nw_hf = inherited::GetHudFov(); // OP22 (02.12 scope3d v2)
     if (m_fZoomRotationFactor > 0.0f)
     {
+        // OP22 (05.12 ads): FOV худа - по той же плавной кривой, что и поза (op22_ads_smooth)
+        extern float g_op22_ads_smooth;
+        const float zf = m_fZoomRotationFactor;
+        const float ads = g_op22_ads_smooth > 0.f ? zf * zf * (3.f - 2.f * zf) : zf;
         if (Is3dssEnabled() && m_f3dssHudFov > 0.0f)
         {
             // В линзе зума
             const float fDiff = last_nw_hf - m_f3dssHudFov;
-            return m_f3dssHudFov + (fDiff * (1 - m_fZoomRotationFactor));
+            return m_f3dssHudFov + (fDiff * (1 - ads));
         }
         if ((m_eScopeStatus == CSE_ALifeItemWeapon::eAddonDisabled || IsScopeAttached()) && !IsGrenadeMode() && m_fZoomHudFov > 0.0f)
         {
             // В процессе зума
             const float fDiff = last_nw_hf - m_fZoomHudFov;
-            return m_fZoomHudFov + (fDiff * (1 - m_fZoomRotationFactor));
+            return m_fZoomHudFov + (fDiff * (1 - ads));
         }
     }
 

@@ -144,6 +144,7 @@ public:
     virtual bool IsZoomed() const { return false; }
     float op22_ZoomFactor() const { return m_fZoomRotationFactor; } // OP22: 0..1 - насколько худ в прицеливании
     float op22_NextZoomRotationFactor() const; // OP22 (02.12 scope3d v2) Camera update precedes the HUD update.
+    float op22_ZoomRotationStep() const; // OP22 (05.12 ads): шаг фактора входа в прицел за кадр (op22_ads_smooth/time)
     // virtual void	PlayAnimBore		();
     virtual void PlayAnimIdleMoving();
     virtual void PlayAnimIdleMovingSlow();
@@ -336,6 +337,7 @@ private:
     float m_op22_breath_phase{}, m_op22_breath_period{4.f}, m_op22_excite{};
     Fvector m_op22_var_pos{}, m_op22_var_pos_v{}, m_op22_var_rot{}, m_op22_var_rot_v{}, m_op22_var_tpos{}, m_op22_var_trot{};
     float m_op22_burst{}, m_op22_sag{}, m_op22_prev_zoom{}; // очередь (усталость плеча), прицеливание по дуге
+    u8 m_op22_ads_idx{}; // OP22 (05.12 ads): последняя поза прицеливания - для плавного выхода к бедру
     // OP22 (03.12 scope3d v4 axial entry) Use the same alignment curve for the ADS arc and pivot.
     void op22_UpdateProcedural(Fvector& offs, Fvector& rot, bool aiming, u32 moving_state, float ads_pose, bool axial_entry);
 

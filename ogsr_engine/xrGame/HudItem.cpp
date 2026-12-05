@@ -856,6 +856,10 @@ float g_op22_hud_inertion_spring = 1.f; // OP22 (27.11): инерция 2-го �
 float g_op22_hud_steps = 1.f; // OP22 (27.11): толчок рук на шаге, 0 - выкл
 float g_op22_hud_hit = 1.f; // OP22 (27.11): толчок рук от попадания, 0 - выкл
 float g_op22_ads_arc = 1.f; // OP22 (27.11): прицеливание по дуге и досыл, 0 - выкл
+// OP22 (05.12 ads): вход в прицел. smooth 1 - время входа = zoom_rotate_time (без удвоения OGSR) по плавной кривой
+// (медленный старт и конец), 0 - прежний OGSR (вдвое быстрее, рывок в начале); time - множитель времени входа;
+// fov 1 - увеличение камеры у механики/коллиматоров нарастает вместе с худом (Actor.cpp), 0 - сразу целевое
+float g_op22_ads_smooth = 1.f, g_op22_ads_time = 1.f, g_op22_ads_fov = 1.f;
 // OP22 (27.11, 3.251): живость без смены анимаций - походка от шагов, мягкие переходы поз, крен при повороте, точка опоры
 float g_op22_hud_gait = 1.f; // походка от шагов вместо синусоиды покачивания оружия, 0 - прежнее покачивание
 float g_op22_hud_soft = 1.f; // мягкие (пружинные) переходы стрейфа/наклона/прыжка/приседа/ходьбы/стены, 0 - прежние
@@ -1388,9 +1392,16 @@ void CHudItem::UpdateInertion(Fmatrix& trans)
 }
 
 // OP22 (02.12 scope3d v2) Sample the usual ADS step for the camera and the HUD pose.
+float CHudItem::op22_ZoomRotationStep() const
+{
+    if (g_op22_ads_smooth > 0.f) // OP22 (05.12 ads)
+        return Device.fTimeDelta / _max(m_fZoomRotateTime * g_op22_ads_time, 0.01f);
+    return Device.fTimeDelta / m_fZoomRotateTime * 2.f;
+}
+
 float CHudItem::op22_NextZoomRotationFactor() const
 {
-    const float step = Device.fTimeDelta / m_fZoomRotateTime * 2.f;
+    const float step = op22_ZoomRotationStep();
     float blend = m_fZoomRotationFactor + (IsZoomed() ? step : -step);
     clamp(blend, 0.f, 1.f);
     return blend;
@@ -1430,6 +1441,28 @@ void CHudItem::UpdateHudAdditional(Fmatrix& trans, const bool need_update_collis
         summary_offset.add(current_difference[0]);
     }
     //============= Поворот ствола во время аима =============//
+    else if (g_op22_ads_smooth > 0.f) // OP22 (05.12 ads): плавный вход по кривой, время = zoom_rotate_time * op22_ads_time
+    {
+        const float step = op22_ZoomRotationStep();
+        m_fZoomRotationFactor += IsZoomed() ? step : -step;
+        clamp(m_fZoomRotationFactor, 0.f, 1.f);
+        ads_pose = m_fZoomRotationFactor;
+
+        const auto hip = hud_item_measures::m_hands_offset_type_normal;
+        if (b_aiming)
+            m_op22_ads_idx = idx; // на выходе едем из последней позы прицеливания
+        const u8 aim = m_op22_ads_idx;
+        const float s = m_fZoomRotationFactor * m_fZoomRotationFactor * (3.f - 2.f * m_fZoomRotationFactor);
+        const auto& offsets = hi->m_measures.m_hands_offset;
+        Fvector target_pos, target_rot;
+        target_pos.lerp(offsets[hud_item_measures::m_hands_offset_pos][hip], offsets[hud_item_measures::m_hands_offset_pos][aim], s);
+        target_rot.lerp(offsets[hud_item_measures::m_hands_offset_rot][hip], offsets[hud_item_measures::m_hands_offset_rot][aim], s);
+        // Короткое следование: смена позы в прицеле (альтернативный прицел, подствольник) - без скачка.
+        const float follow = 1.f - std::exp(-Device.fTimeDelta / 0.04f);
+        current_difference[0].lerp(current_difference[0], target_pos, follow);
+        current_difference[1].lerp(current_difference[1], target_rot, follow);
+        summary_offset.add(current_difference[0]);
+    }
     else // OP22 (02.12 scope3d v2)
     {
         const float factor = Device.fTimeDelta / m_fZoomRotateTime;

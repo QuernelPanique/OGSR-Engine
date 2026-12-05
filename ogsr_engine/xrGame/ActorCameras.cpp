@@ -487,7 +487,7 @@ void CActor::cam_Update(float dt, float fFOV)
 
     // if (psActorFlags.test(AF_PSP)) // всегда true
     {
-        Cameras().UpdateFromCamera(C, scope3d); // OP22 (02.12 scope3d v2)
+        Cameras().UpdateFromCamera(C, scope3d || op22_AdsFovActive(smart_cast<CWeapon*>(inventory().ActiveItem()))); // OP22 (02.12 scope3d v2, 05.12 ads)
     }
     // else
     //{
@@ -499,7 +499,7 @@ void CActor::cam_Update(float dt, float fFOV)
 
     if (Level().CurrentEntity() == this)
     {
-        Level().Cameras().UpdateFromCamera(C, scope3d); // OP22 (02.12 scope3d v2) m_bAutoApply
+        Level().Cameras().UpdateFromCamera(C, scope3d || op22_AdsFovActive(smart_cast<CWeapon*>(inventory().ActiveItem()))); // OP22 (02.12 scope3d v2, 05.12 ads) m_bAutoApply
 
         bool demo = !!Level().Cameras().GetCamEffector(cefDemo); // в режиме демо рекорда камер ГГ должна устанавливать только эффекты
 

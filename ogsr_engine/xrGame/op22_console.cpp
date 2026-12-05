@@ -309,6 +309,11 @@ void op22_register_console()
         add(xr_new<CCC_Float>("op22_hud_steps", &g_op22_hud_steps, 0.f, 3.f));
         add(xr_new<CCC_Float>("op22_hud_hit", &g_op22_hud_hit, 0.f, 3.f));
         add(xr_new<CCC_Float>("op22_ads_arc", &g_op22_ads_arc, 0.f, 3.f));
+        // OP22 (05.12 ads): плавный вход в прицел, множитель времени входа, увеличение камеры вместе с худом (HudItem.cpp)
+        extern float g_op22_ads_smooth, g_op22_ads_time, g_op22_ads_fov;
+        add(xr_new<CCC_Float>("op22_ads_smooth", &g_op22_ads_smooth, 0.f, 1.f));
+        add(xr_new<CCC_Float>("op22_ads_time", &g_op22_ads_time, 0.25f, 4.f));
+        add(xr_new<CCC_Float>("op22_ads_fov", &g_op22_ads_fov, 0.f, 1.f));
         // OP22 (27.11, 3.251): походка от шагов, мягкие переходы поз, крен при повороте, опора поворотов, моторика руки, трасса
         extern float g_op22_hud_gait, g_op22_hud_soft, g_op22_hud_bank, g_op22_hud_pivot, g_op22_hud_motor, g_op22_hud_trace;
         add(xr_new<CCC_Float>("op22_hud_gait", &g_op22_hud_gait, 0.f, 3.f));

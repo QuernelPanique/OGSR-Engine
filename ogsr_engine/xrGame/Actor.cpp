@@ -787,9 +787,32 @@ void CActor::g_Physics(Fvector& _accel, float jump, float dt)
 }
 float g_fov = 67.5f; // 75.0f - SWM
 
+// OP22 (05.12 ads): механика и коллиматоры (без текстуры прицела) - FOV камеры по той же кривой, что и худ,
+// на входе и на выходе; 2D-прицелы и 3D-прицел - как прежде (у них свои правила)
+bool CActor::op22_AdsFovActive(CWeapon* weapon) const
+{
+    extern float g_op22_ads_fov, g_op22_ads_smooth;
+    return g_op22_ads_fov > 0.f && g_op22_ads_smooth > 0.f && eacFirstEye == cam_active && weapon && !weapon->op22_Scope3DEligible() &&
+        !weapon->UseScopeTexture() && (weapon->IsZoomed() || (weapon->GetZRotatingFactor() > 0.f && m_op22_ads_zoom_fov > 0.f));
+}
+
 float CActor::currentFOV()
 {
     const auto pWeapon = smart_cast<CWeapon*>(inventory().ActiveItem());
+    const auto zoom_fov_of = [](float zoom_factor) {
+        return Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system) ? atanf(tanf(g_fov * (0.5f * PI / 180.f)) / zoom_factor) / (0.5f * PI / 180.f)
+                                                                         : zoom_factor * 0.75f;
+    };
+    if (op22_AdsFovActive(pWeapon)) // OP22 (05.12 ads)
+    {
+        if (pWeapon->IsZoomed())
+            m_op22_ads_zoom_fov = zoom_fov_of(pWeapon->GetZoomFactor());
+        const float f = pWeapon->GetZRotatingFactor();
+        const float s = f * f * (3.f - 2.f * f);
+        return g_fov * (1.f - s) + m_op22_ads_zoom_fov * s;
+    }
+    if (!pWeapon || !pWeapon->IsZoomed())
+        m_op22_ads_zoom_fov = 0.f;
 
     // OP22 (02.12 scope3d v2) Blend the stock scope FOV with the same sample the HUD will use this frame.
     const bool scope3d = eacFirstEye == cam_active && pWeapon && pWeapon->op22_Scope3DEligible();

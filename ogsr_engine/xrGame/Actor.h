@@ -31,6 +31,7 @@ class ENGINE_API CCameraBase;
 class ENGINE_API CBoneInstance;
 class ENGINE_API CBlend;
 class CWeaponList;
+class CWeapon; // OP22 (05.12 ads)
 class CEffectorBobbing;
 class CHolderCustom;
 class CUsableScriptObject;
@@ -364,6 +365,8 @@ protected:
     void cam_SetLadder();
     void cam_UnsetLadder();
     float currentFOV();
+    bool op22_AdsFovActive(CWeapon* weapon) const; // OP22 (05.12 ads): увеличение камеры идёт вместе с худом
+    float m_op22_ads_zoom_fov{}; // OP22 (05.12 ads): последнее увеличение в прицеле - для плавного выхода
 
     // Cameras
     CCameraBase* cameras[eacMaxCam];
