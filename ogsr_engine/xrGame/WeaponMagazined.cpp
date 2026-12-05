@@ -1645,18 +1645,6 @@ void CWeaponMagazined::PlayAnimIdle()
     if (GetState() != eIdle)
         return;
 
-    // OP22 (05.12 bolt) A shot clip still running (bolt-action cycle: AI AW etc.) is not cut by idle on zoom out / move /
-    // StopShooting a frame before its end; OnAnimationEnd(eFire) switches to idle and plays it when the clip ends.
-    if (m_bStopAtEndAnimIsRunning && m_current_motion_def && (m_startedMotionState == eFire || m_startedMotionState == eFire2) &&
-        Device.dwTimeGlobal < m_dwMotionEndTm)
-    {
-        extern float g_op22_hud_anim_log;
-        if (g_op22_hud_anim_log > 0.f)
-            Msg("[OP22 hudanim] %u idle deferred: shot clip [%s] runs %u ms more", Device.dwTimeGlobal, m_current_motion.c_str(),
-                m_dwMotionEndTm - Device.dwTimeGlobal);
-        return;
-    }
-
     if (IsZoomed())
         PlayAnimAim();
     else
