@@ -378,6 +378,14 @@ public:
 
     const shared_str& section_name() const { return m_sect_name; }
     attachable_hud_item* create_hud_item(const shared_str& sect);
+    // OP22 (05.12 scope3d preload slots) The pool keeps every created HUD item for the session.
+    bool op22_has_hud_item(const shared_str& sect) const
+    {
+        for (const attachable_hud_item* itm : m_pool)
+            if (itm->m_sect_name == sect)
+                return true;
+        return false;
+    }
 
     void attach_item(CHudItem* item);
     bool allow_activation(CHudItem* item);

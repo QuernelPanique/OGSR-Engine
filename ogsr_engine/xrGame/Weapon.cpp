@@ -910,6 +910,26 @@ void CWeapon::op22_PreloadScope3DReticle(bool in_hands)
     m_op22_scope3d_preload = std::move(shader);
 }
 
+// OP22 (05.12 scope3d preload slots) The first draw used to create the HUD item (player_hud::m_pool, kept for the
+// session) and wait for its DDS in the same frame (`[OP22 hitch] tex_name=..._hud_metal_bump`, up to 9 ms).
+// Creating it while the weapon sits in a slot moves the model load ahead of the draw and lets the DDS worker
+// decode the textures in the background; the same section is then found in the pool on draw.
+bool CWeapon::op22_PreloadFromSlot()
+{
+    if (!g_op22_scope3d_preload || !g_op22_scope3d || m_op22_scope3d_reticle.empty() || !g_player_hud ||
+        !g_player_hud->Model() || !Device.OnMainThread())
+        return false;
+    op22_PreloadScope3DReticle(true);
+    const shared_str& sect = HudSection();
+    if (sect.empty() || !pSettings->section_exist(sect) || g_player_hud->op22_has_hud_item(sect))
+        return false;
+    g_op22_tex_async_force = 1;
+    g_player_hud->create_hud_item(sect);
+    g_op22_tex_async_force = 0;
+    Msg("~ [OP22 scope3d] HUD preloaded from slot: [%s]", sect.c_str());
+    return true;
+}
+
 void CWeapon::OnH_B_Independent(bool just_before_destroy)
 {
     m_op22_scope3d_preload.reset(); // OP22 (05.12 scope3d preload)

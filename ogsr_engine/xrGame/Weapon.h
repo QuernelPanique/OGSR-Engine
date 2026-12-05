@@ -72,6 +72,10 @@ public:
     const shared_str& op22_Scope3DReticle() const { return m_op22_scope3d_reticle; }
     bool op22_Scope3DNightVision() const { return m_op22_scope3d_nightvision; } // OP22 (03.12 scope3d nv)
     float op22_Scope3DReticleScale() const;
+    // OP22 (05.12 scope3d preload slots) Called by the actor for a 3D-scoped weapon in a slot, not in hands:
+    // queues the reticle and creates the pooled HUD item (scope body textures go to the DDS worker).
+    // Returns true when a HUD model was created this call (the actor spreads them over time).
+    bool op22_PreloadFromSlot();
 
     virtual void OnH_B_Chield();
     virtual void OnH_A_Chield();

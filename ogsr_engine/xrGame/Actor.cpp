@@ -38,6 +38,7 @@
 #include "ai_space.h"
 #include "trade.h"
 #include "inventory.h"
+#include "Weapon.h" // OP22 (05.12 scope3d preload slots)
 #include "Physics.h"
 #include "level.h"
 #include "GamePersistent.h"
@@ -841,6 +842,23 @@ void CActor::UpdateCL()
         exo->op22_update(mstate_real);
 
     op22_addon_update(); // OP22
+
+    // OP22 (05.12 scope3d preload slots) 3D-scoped weapons in slots: reticle and HUD model ahead of the first draw,
+    // at most one new HUD model per 300 ms (CWeapon::op22_PreloadFromSlot).
+    if (static u32 op22_preload_time = 0; Device.dwTimeContinual >= op22_preload_time)
+    {
+        op22_preload_time = Device.dwTimeContinual + 100;
+        const PIItem active = inventory().ActiveItem();
+        for (const auto& slot : inventory().m_slots)
+        {
+            auto* weapon = smart_cast<CWeapon*>(slot.m_pIItem);
+            if (weapon && weapon != active && weapon->H_Parent() == this && weapon->op22_PreloadFromSlot())
+            {
+                op22_preload_time = Device.dwTimeContinual + 300;
+                break;
+            }
+        }
+    }
 
     // OP22: ПНВ и радиация предметов, раз в секунду
     if (static u32 op22_qs_time = 0; Device.dwTimeGlobal >= op22_qs_time)
