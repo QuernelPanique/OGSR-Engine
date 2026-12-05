@@ -436,6 +436,14 @@ void CUIWeaponCellItem::InitAddon(CUIStatic* s, CIconParams& params, Fvector2 ad
         base_scale.y = expected_size.y / inventory_size.y;
     }
 
+    // OP22 (05.12 wicons): предмет вписан в слот (adjust_cells): сетка растянута на слот, окно уменьшено с сохранением
+    // пропорций - масштаб обвесов/значков от фактического окна и исходной сетки ствола, иначе в слоте всё съезжает
+    if (m_op22_grid_orig.x > 0 && m_op22_grid_orig.y > 0 && !Heading() && !b_rotate)
+    {
+        base_scale.x = GetWidth() / (INV_GRID_WIDTHF * m_op22_grid_orig.x);
+        base_scale.y = GetHeight() / (INV_GRID_HEIGHTF * m_op22_grid_orig.y);
+    }
+
     Fvector2 cell_size;
     cell_size.x = params.grid_width * INV_GRID_WIDTHF;
     cell_size.y = params.grid_height * INV_GRID_HEIGHTF;

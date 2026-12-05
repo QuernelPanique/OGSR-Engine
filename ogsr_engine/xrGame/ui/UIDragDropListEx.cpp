@@ -541,6 +541,7 @@ void CUIDragDropListEx::SetItem(CUICellItem* itm, Ivector2 cell_pos) // start at
             const Fvector2 sz{k * g.x, k * g.y};
             itm->SetWndSize(sz);
             itm->SetWndPos(Fvector2().set(itm->GetWndPos().x + (full.x - sz.x) / 2, itm->GetWndPos().y + (full.y - sz.y) / 2));
+            itm->OnAfterChild(this); // OP22 (05.12 wicons): обвесы и значки - заново под уменьшенное окно
             if (m_op22_count_at_list && itm->op22_text() && m_op22_count_rb.x >= 0.f) // OP22: число - от правого нижнего угла слота
             {
                 CUIStatic* t = itm->op22_text();
