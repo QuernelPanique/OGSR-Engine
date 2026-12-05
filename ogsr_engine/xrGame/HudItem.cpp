@@ -339,6 +339,8 @@ void CHudItem::Deactivate(bool now)
     OnHiddenItem();
 }
 
+float g_op22_hud_anim_log = 0.f; // OP22 (05.12 bolt) op22_hud_anim_log 1 - log HUD motions
+
 void CHudItem::UpdateCL()
 {
     m_dwStateTime += Device.dwTimeDelta;
@@ -450,6 +452,12 @@ u32 CHudItem::PlayHUDMotion(const char* M, const bool bMixIn, const u32 state, c
     }
 
     // Msg("~~[%s] Playing motion [%s] for [%s]", __FUNCTION__, M.c_str(), HudSection().c_str());
+    if (g_op22_hud_anim_log > 0.f) // OP22 (05.12 bolt) Diagnostics: every HUD motion with state and zoom.
+    {
+        const auto w = smart_cast<CWeapon*>(this);
+        Msg("[OP22 hudanim] %u %s state=%u zoom=%d rot=%.2f sect=%s", Device.dwTimeGlobal, M, state, w ? int(w->IsZoomed()) : -1,
+            w ? w->GetZRotatingFactor() : 0.f, HudSection().c_str());
+    }
     u32 anim_time = PlayHUDMotion_noCB(M, bMixIn, randomAnim, speed);
     if (anim_time > 0)
     {
