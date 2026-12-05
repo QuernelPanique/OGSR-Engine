@@ -1302,8 +1302,9 @@ bool CWeapon::op22_Scope3DEligible() const
         return false;
 
     const auto* actor = smart_cast<const CActor*>(H_Parent());
+    // OP22 (05.12 MCX) The model's own sight has no 2D texture in ОП (scope_texture empty): only the 3D reticle.
     return actor && actor->g_Alive() && actor->HUDview() && actor->inventory().ActiveItem() == this &&
-        const_cast<CWeapon*>(this)->UseScopeTexture();
+        (op22_BuiltinSightFree() || const_cast<CWeapon*>(this)->UseScopeTexture());
 }
 
 // OP22 (03.12 scope3d all) Resolve DDS and LTX once per addon/HUD change.
