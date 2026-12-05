@@ -263,6 +263,7 @@ void op22_register_console()
     flag("gp_sticky_scope", false);
     flag("hc_armed_custom", true);
     flag("hud_art_panel_visible", true);
+    flag("op22_wicons_fit", true); // OP22 (05.12 wicons): надетый обвес не выходит за рамку - иконка вписывается целиком
     flag("hud_indicators_visible", true);
     flag("hud_min_crosshair", true);
     flag("hud_qs_panel_visible", true);

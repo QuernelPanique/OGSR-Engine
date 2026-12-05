@@ -11,6 +11,7 @@
 #include "../Actor.h"
 #include "UIInventoryWnd.h"
 #include "UICursor.h"
+#include "../op22_options.h" // OP22 (05.12 wicons fit)
 
 #define INV_GRID_WIDTHF 50.0f
 #define INV_GRID_HEIGHTF 50.0f
@@ -252,6 +253,72 @@ Fvector2 CUIWeaponCellItem::op22_AddonIcon(eAddonType t, const shared_str& addon
     return off;
 }
 
+// OP22 (05.12 wicons fit): масштаб и сдвиг иконки так, чтобы рамка ствола и все надетые обвесы поместились в рамку
+// (только иконки-рендеры config\op22_wicons.ltx и не повёрнутая ячейка; op22_wicons_fit 0 - как раньше)
+void CUIWeaponCellItem::op22_Fit(bool b_rotate)
+{
+    m_op22_k = 1.f;
+    m_op22_t.set(0.f, 0.f);
+    CInifile* ini = CIconParams::op22_wicons();
+    const shared_str& sect = object()->cNameSect();
+    if (!b_rotate && !Heading() && op22_opt("op22_wicons_fit", true) && ini && ini->section_exist(sect) && ini->line_exist(sect, "base"))
+    {
+        const Ivector2 g = (m_op22_grid_orig.x > 0 && m_op22_grid_orig.y > 0) ? m_op22_grid_orig : m_grid_size;
+        const float W = INV_GRID_WIDTHF * g.x, H = INV_GRID_HEIGHTF * g.y;
+        float x0 = 0.f, y0 = 0.f, x1 = W, y1 = H;
+        auto add = [&](eAddonType t, const shared_str& name) {
+            CIconParams p;
+            const Fvector2 o = op22_AddonIcon(t, name, p);
+            x0 = _min(x0, o.x);
+            y0 = _min(y0, o.y);
+            x1 = _max(x1, o.x + p.grid_width * INV_GRID_WIDTHF);
+            y1 = _max(y1, o.y + p.grid_height * INV_GRID_HEIGHTF);
+        };
+        if (is_silencer())
+            add(eSilencer, object()->GetSilencerName());
+        if (is_scope())
+            add(eScope, object()->GetScopeName());
+        if (is_launcher())
+            add(eLauncher, object()->GetGrenadeLauncherName());
+        const float k = _min(1.f, _min(W / (x1 - x0), H / (y1 - y0)));
+        if (k < 0.995f)
+        {
+            m_op22_k = k;
+            m_op22_t.set((W - (x1 - x0) * k) * 0.5f - x0 * k, (H - (y1 - y0) * k) * 0.5f - y0 * k);
+        }
+    }
+    if (m_op22_k < 1.f)
+    {
+        if (!m_op22_base)
+        {
+            m_op22_base = xr_new<CUIStatic>();
+            m_op22_base->SetAutoDelete(true);
+            AttachChild(m_op22_base, true); // под обвесами и значками
+            CIconParams p;
+            p.Load(sect);
+            p.set_shader(m_op22_base);
+        }
+        m_op22_base->Show(true);
+        op22_PlaceBase(m_op22_base);
+        TextureOff();
+    }
+    else
+    {
+        if (m_op22_base)
+            m_op22_base->Show(false);
+        TextureOn();
+    }
+}
+
+void CUIWeaponCellItem::op22_PlaceBase(CUIStatic* s)
+{
+    CIconParams p;
+    p.Load(object()->cNameSect());
+    InitAddon(s, p, Fvector2().set(0.f, 0.f), false);
+    s->SetWindowName("wpn_op22_base");
+    s->SetTextureColor(GetTextureColor());
+}
+
 // OP22 (05.12 wicons): значки поверх иконки ствола (место - как у обвеса, в пикселях клетки 50)
 void CUIWeaponCellItem::op22_InitMarks(bool b_vertical)
 {
@@ -299,6 +366,21 @@ void CUIWeaponCellItem::Update()
     bool b = Heading();
     inherited::Update();
     bool bForceReInitAddons = (b != Heading());
+    {   // OP22 (05.12 wicons fit): сменился набор надетых обвесов - пересчитать вписывание и переставить всё
+        const int mask = (is_silencer() ? 1 : 0) | (is_scope() ? 2 : 0) | (is_launcher() ? 4 : 0);
+        if (mask != m_op22_mask || bForceReInitAddons)
+        {
+            const bool first = m_op22_mask < 0;
+            m_op22_mask = mask;
+            op22_Fit(Heading());
+            if (!first)
+                bForceReInitAddons = true;
+            if (m_op22_marks_loaded)
+                op22_InitMarks(Heading());
+        }
+        if (m_op22_base && m_op22_base->IsShown())
+            m_op22_base->SetTextureColor(GetTextureColor());
+    }
     if (!m_op22_marks_loaded || bForceReInitAddons) // OP22 (05.12 wicons)
         op22_InitMarks(Heading());
 
@@ -368,6 +450,7 @@ void CUIWeaponCellItem::OnAfterChild(CUIDragDropListEx* parent_list)
     CUIStatic* s_scope = is_scope() ? GetIcon(eScope) : NULL;
     CUIStatic* s_launcher = is_launcher() ? GetIcon(eLauncher) : NULL;
 
+    op22_Fit(parent_list->GetVerticalPlacement()); // OP22 (05.12 wicons fit)
     InitAllAddons(s_silencer, s_scope, s_launcher, parent_list->GetVerticalPlacement());
     op22_InitMarks(parent_list->GetVerticalPlacement()); // OP22 (05.12 wicons)
 }
@@ -447,6 +530,11 @@ void CUIWeaponCellItem::InitAddon(CUIStatic* s, CIconParams& params, Fvector2 ad
     Fvector2 cell_size;
     cell_size.x = params.grid_width * INV_GRID_WIDTHF;
     cell_size.y = params.grid_height * INV_GRID_HEIGHTF;
+    if (m_op22_k < 1.f && !b_rotate) // OP22 (05.12 wicons fit): та же рамка, что у ствола (op22_Fit)
+    {
+        cell_size.mul(m_op22_k);
+        addon_offset.mul(m_op22_k).add(m_op22_t);
+    }
     cell_size.mul(base_scale);
 
     if (b_rotate)
@@ -525,6 +613,18 @@ CUIDragItem* CUIWeaponCellItem::CreateDragItem()
 
     if (Heading())
         m_cell_size.set(m_cell_size.y, m_cell_size.x); // swap before
+    if (m_op22_k < 1.f && !Heading()) // OP22 (05.12 wicons fit): уменьшенная иконка и при перетаскивании
+    {
+        CIconParams bp;
+        bp.Load(object()->cNameSect());
+        CUIStatic* bs = xr_new<CUIStatic>();
+        bp.set_shader(bs);
+        bs->SetAutoDelete(true);
+        i->wnd()->AttachChild(bs, true);
+        op22_PlaceBase(bs);
+        bs->SetColor(i->wnd()->GetColor());
+        i->wnd()->TextureOff();
+    }
     InitAllAddons(s_silencer, s_scope, s_launcher, false);
     if (!m_op22_marks_loaded) // OP22 (05.12 wicons): значки и на перетаскиваемой иконке
         op22_InitMarks(Heading());

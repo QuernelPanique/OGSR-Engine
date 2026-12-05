@@ -72,6 +72,14 @@ protected:
     xr_vector<op22_Mark> m_op22_marks;
     bool m_op22_marks_loaded{};
     void op22_InitMarks(bool b_vertical);
+    // OP22 (05.12 wicons fit): иконка-рендер ствола крупная на всю рамку; надетый обвес (глушитель, прицел), выходящий
+    // за рамку, - ствол и обвесы вместе уменьшаются и центруются в рамке (m_op22_k, m_op22_t: пиксели клетки 50)
+    float m_op22_k{1.f};
+    Fvector2 m_op22_t{};
+    int m_op22_mask{-1};
+    CUIStatic* m_op22_base{};
+    void op22_Fit(bool b_rotate);
+    void op22_PlaceBase(CUIStatic* s);
     bool is_scope();
     bool is_silencer();
     bool is_launcher();
