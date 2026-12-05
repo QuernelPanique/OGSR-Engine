@@ -269,6 +269,7 @@ int ps_op22_ssfx_il_pass = 0; // 1 - IL проходом SSS 23 (вместо ss
 int ps_op22_ssfx_safe_switches = 1; // OP22 (28.11 perf): применяем переключатели вместе с пересозданием RT.
 int ps_op22_ssr_always = 0; // 1 - отражения SSR не только в дождь
 int ps_op22_ssr_direct = 0; // OP22 (29.11 gamma): сведение SSR сразу в цвет сцены.
+int ps_op22_ao_early = 1; // OP22 (06.12): 1 - AO SSS 23 до накопления солнца и ламп (свет ламп/фонарика затеняется ручкой op22_ao_lamps слоя), 0 - как было (AO в phase_combine)
 int ps_op22_ssfx_tiles = 0; // OP22 (28.11): 1 - AO/IL/тени солнца SSS считают половину клеток 8x8 за кадр (остальные - прошлый кадр, если надёжен), на лету
 // OP22 (SSS 23): вода (значения по умолчанию - как в SSS 23 / xray-monolith)
 int ps_op22_ssfx_water = 0; // 1 - обычная вода SSS 23 (отдельная очередь, отражения в уменьшенном разрешении), нужен перезапуск
@@ -1194,6 +1195,7 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "op22_ssr_always", &ps_op22_ssr_always, 0, 1);
     CMD4(CCC_Integer, "op22_ssr_direct", &ps_op22_ssr_direct, 0, 1); // OP22 (29.11 gamma): переключается на лету.
     CMD4(CCC_Integer, "op22_ssfx_tiles", &ps_op22_ssfx_tiles, 0, 1);
+    CMD4(CCC_Integer, "op22_ao_early", &ps_op22_ao_early, 0, 1); // OP22 (06.12): на лету
     // OP22 (SSS 23): вода
     CMD4(CCC_Integer, "op22_ssfx_water", &ps_op22_ssfx_water, 0, 1);
     CMD4(CCC_Vector4, "ssfx_water", &ps_ssfx_water, (Fvector4{1, 0, 0, 0}), (Fvector4{8, 1, 1, 0}));

@@ -118,6 +118,7 @@ public:
     ref_rt rt_ssfx_volumetric, rt_ssfx_volumetric_tmp; // OP22 (SSS 23): объёмный свет прожекторов в уменьшенном разрешении
     ref_rt rt_ssfx, rt_ssfx_sss; // OP22 (SSS 23): экранные тени солнца
     ref_rt rt_ssfx_sss_ext, rt_ssfx_sss_ext2, rt_ssfx_sss_tmp; // OP22 (SSS 23): экранные тени ламп
+    bool m_op22_ao_early_done{}; // OP22 (06.12): AO этого кадра уже посчитан до ламп (op22_ao_early)
     bool m_op22_ssfx_prep_done{}; // OP22: векторы движения SSS и матрицы кадра уже посчитаны в этом кадре
     Fmatrix Matrix_current{}, Matrix_previous{};
 
@@ -327,6 +328,7 @@ public:
     // OP22 (SSS 23): AO/IL отдельными проходами в уменьшенном разрешении с учётом прошлого кадра
     void phase_op22_ssfx_mv(CBackend& cmd_list);
     void phase_ssfx_ao(CBackend& cmd_list);
+    void op22_ssfx_ao_early(CBackend& cmd_list); // OP22 (06.12): AO до накопления солнца и ламп
     void phase_ssfx_il(CBackend& cmd_list);
     void phase_ssfx_water(CBackend& cmd_list); // OP22 (SSS 23): отражения, размытие, волны и сама вода
     void phase_ssfx_volumetric_blur(CBackend& cmd_list); // OP22 (SSS 23): размытие лучей прожекторов и перенос в rt_Generic_3
