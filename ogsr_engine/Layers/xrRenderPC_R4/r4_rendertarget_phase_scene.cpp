@@ -24,7 +24,6 @@ void CRenderTarget::phase_scene_prepare()
     m_bHasActiveVolumetric = false;
     m_bHasActiveVolumetric_spot = false; // OP22 (SSS 23)
     m_op22_ssfx_prep_done = false;
-    m_op22_ao_early_done = false; // OP22 (06.12)
     //	Clear later if try to draw volumetric
 }
 

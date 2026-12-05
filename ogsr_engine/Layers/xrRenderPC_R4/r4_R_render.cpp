@@ -492,12 +492,6 @@ void CRender::Render()
     if (o.ssfx_sss_ext)
         Target->phase_ssfx_sss_ext(cmd_list, Lights.package);
     op22_gpu_mark("sss_lamps");
-    // OP22 (06.12): AO SSS 23 до накопления солнца и ламп - освещение ламп и фонарика (accum_base.ps слоя) затеняется
-    // картой AO с силой op22_ao_lamps. AO читает только позиции, векторы движения и свою историю, поэтому от света не
-    // зависит; rt_ssfx_temp до сведения больше никто не пишет. op22_ao_early 0 - AO, как раньше, в phase_combine.
-    if (ps_op22_ao_early)
-        Target->op22_ssfx_ao_early(cmd_list);
-    op22_gpu_mark("ao_early");
 
     // Directional light - fucking sun
     if (bSUN)

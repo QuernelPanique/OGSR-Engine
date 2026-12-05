@@ -51,13 +51,13 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
         {
             Fcolor clear_color;
             clear_color.set(0.f, 0.f, 0.f, 1.f);
-            if (temp_ready && !m_op22_ao_early_done) // OP22 (06.12): при раннем AO в temp уже готовая карта
+            if (temp_ready)
                 cmd_list.ClearRT(rt_ssfx_temp->pRT, clear_color);
             if (temp2_ready)
                 cmd_list.ClearRT(rt_ssfx_temp2->pRT, clear_color);
         }
 
-        if (ao_ready && ps_ssfx_ao.y > 0 && !m_op22_ao_early_done)
+        if (ao_ready && ps_ssfx_ao.y > 0)
             phase_ssfx_ao(cmd_list);
         if (il_ready && ps_ssfx_il.y > 0)
             phase_ssfx_il(cmd_list);
@@ -838,31 +838,6 @@ void CRenderTarget::phase_ssfx_ao(CBackend& cmd_list)
     op22_gpu_mark("ao_blur");
 
     cmd_list.SetViewport({0.f, 0.f, w, h, 0.f, 1.f});
-}
-
-// OP22 (06.12): AO до накопления солнца и ламп (op22_ao_early). Те же условия готовности, что в phase_combine;
-// не готово - AO посчитает phase_combine, как раньше.
-void CRenderTarget::op22_ssfx_ao_early(CBackend& cmd_list)
-{
-    m_op22_ao_early_done = false;
-    if (!RImplementation.ssfx_ao_pass_enabled() || ps_ssfx_ao.y <= 0)
-        return;
-
-    const auto rt_ready = [](const ref_rt& rt) { return rt && rt->pRT && rt->pSurface; };
-    if (!s_ssfx_ao || !rt_ready(rt_ssfx_temp))
-        return;
-    if (RImplementation.o.ssfx_safe_switches &&
-        !(rt_ready(rt_ssfx_temp3) && rt_ready(rt_ssfx_ao) && s_ssfx_ao->E[0] && s_ssfx_ao->E[1] && s_ssfx_ao->E[2] && s_op22_ssfx_mv &&
-          s_op22_ssfx_mv->E[0] && rt_ready(rt_ssfx_motion_vectors) && rt_ready(rt_ssfx_prevPos) && rt_Position && rt_Position->pSurface))
-        return;
-
-    PIX_EVENT(op22_ssfx_ao_early);
-    op22_ssfx_frame_prep(cmd_list);
-    Fcolor clear_color;
-    clear_color.set(0.f, 0.f, 0.f, 1.f);
-    cmd_list.ClearRT(rt_ssfx_temp->pRT, clear_color);
-    phase_ssfx_ao(cmd_list);
-    m_op22_ao_early_done = true;
 }
 
 // OP22 (SSS 23): вода. Перенос phase_combine (блок [SSFX] Water), phase_ssfx_water_blur, phase_ssfx_water_waves
