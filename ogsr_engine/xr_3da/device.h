@@ -293,6 +293,7 @@ public:
 
 extern ENGINE_API CRenderDevice Device;
 extern ENGINE_API int g_op22_scope3d; // OP22 (02.12 scope3d) Runtime pilot switch.
+extern ENGINE_API int g_op22_scope3d_preload, g_op22_tex_async_force; // OP22 (05.12 scope3d preload)
 extern ENGINE_API float g_op22_scope3d_hudfov, g_op22_scope3d_eye; // OP22 (02.12 scope3d v2)
 extern ENGINE_API float g_op22_scope3d_zoom_smooth; // OP22 (03.12 scope3d v4 variable zoom)
 extern ENGINE_API float g_op22_scope3d_entry_axis; // OP22 (03.12 scope3d v4 axial entry)

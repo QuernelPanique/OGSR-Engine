@@ -450,7 +450,7 @@ CTexture* CResourceManager::_CreateTexture(LPCSTR _Name)
     // OP22 (29.11 gamma): по образцу xray-monolith (themrdemonized) ставим новые DDS в очередь до публикации в кэше.
     // Имена и состояние загрузки уровня читаем из главного потока, где они меняются.
     const bool queued = Device.b_is_Ready && !bDeferredLoad && Device.OnMainThread() &&
-        ps_op22_tex_async && g_op22_ingame && !prefetch && !load_screen_renderer.IsActive() &&
+        (ps_op22_tex_async || g_op22_tex_async_force) && g_op22_ingame && !prefetch && !load_screen_renderer.IsActive() &&
         g_loading_events.empty() && (!pApp || !pApp->IsLoading()) && T->TryQueueDDS();
     m_textures.insert(mk_pair(registered_name, T));
     if (!queued)

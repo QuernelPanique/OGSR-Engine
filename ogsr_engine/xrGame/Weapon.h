@@ -8,6 +8,8 @@
 #include "hud_item_object.h"
 #include "Actor_Flags.h"
 #include "..\Include/xrRender/KinematicsAnimated.h"
+#include "..\Include/xrRender/FactoryPtr.h" // OP22 (05.12 scope3d preload)
+#include "..\Include/xrRender/UIShader.h"
 #include "game_cl_single.h"
 #include "xrServer_Objects_ALife.h"
 #include "xrServer_Objects_ALife_Items.h"
@@ -250,6 +252,11 @@ protected:
     bool m_op22_keep_motion_on_hud_attach{};
     shared_str m_op22_scope3d_optic;
     shared_str m_op22_scope3d_reticle;
+    // OP22 (05.12 scope3d preload) The first ADS used to queue a 22 MB reticle DDS and wait for it (16-39 ms).
+    // Holding a UI shader with that texture from the weapon draw keeps the same CTexture loaded and ready.
+    std::unique_ptr<FactoryPtr<IUIShader>> m_op22_scope3d_preload;
+    shared_str m_op22_scope3d_preloaded;
+    void op22_PreloadScope3DReticle(bool in_hands);
     bool m_op22_scope3d_exit{};
     bool m_op22_scope3d_zoom_variable{};
     bool m_op22_scope3d_nightvision{}; // OP22 (03.12 scope3d nv) op22_scope3d_nightvision of the optic.

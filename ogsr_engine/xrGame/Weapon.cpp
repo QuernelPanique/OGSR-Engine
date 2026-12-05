@@ -890,8 +890,30 @@ void CWeapon::shedule_Update(u32 dT)
     inherited::shedule_Update(dT);
 }
 
+// OP22 (05.12 scope3d preload) Same name as CRenderTarget::op22_scope3d_bind_reticle, so the first ADS finds the
+// texture in the resource cache, already decoded by the DDS worker. Released when the weapon leaves the actor.
+void CWeapon::op22_PreloadScope3DReticle(bool in_hands)
+{
+    if (!in_hands)
+        return; // Holstered or in another slot: keep the loaded reticle until the weapon leaves the actor.
+    const shared_str want = g_op22_scope3d_preload && g_op22_scope3d ? m_op22_scope3d_reticle : shared_str{};
+    if (want == m_op22_scope3d_preloaded || !Device.OnMainThread())
+        return;
+    m_op22_scope3d_preload.reset();
+    m_op22_scope3d_preloaded = want;
+    if (want.empty())
+        return;
+    auto shader = std::make_unique<FactoryPtr<IUIShader>>();
+    g_op22_tex_async_force = 1;
+    (*shader)->create("hud\\default", want.c_str());
+    g_op22_tex_async_force = 0;
+    m_op22_scope3d_preload = std::move(shader);
+}
+
 void CWeapon::OnH_B_Independent(bool just_before_destroy)
 {
+    m_op22_scope3d_preload.reset(); // OP22 (05.12 scope3d preload)
+    m_op22_scope3d_preloaded = nullptr;
     RemoveShotEffector();
 
     inherited::OnH_B_Independent(just_before_destroy);
@@ -1007,6 +1029,7 @@ void CWeapon::UpdateCL()
     {
         pActorItem = pActor->inventory().ActiveItem();
     }
+    op22_PreloadScope3DReticle(pActor && pActorItem == this); // OP22 (05.12 scope3d preload)
 
     if (GetState() == eIdle)
     {

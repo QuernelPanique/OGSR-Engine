@@ -1225,6 +1225,7 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "op22_rt_pingpong", &ps_op22_rt_pingpong, 0, 1);
     CMD4(CCC_Integer, "op22_scope2d_branch", &ps_op22_scope2d_branch, 0, 1);
     CMD4(CCC_Integer, "op22_scope3d", &g_op22_scope3d, 0, 1); // OP22 (02.12 scope3d)
+    CMD4(CCC_Integer, "op22_scope3d_preload", &g_op22_scope3d_preload, 0, 1); // OP22 (05.12) Reticle DDS queued on weapon draw.
     CMD4(CCC_Float, "op22_scope3d_look", &ps_op22_scope3d_look, 0.f, 1.f); // OP22 (02.12 scope3d)
     CMD4(CCC_Integer, "op22_scope3d_follow", &ps_op22_scope3d_follow, 0, 1); // OP22 (02.12 scope3d v2)
     CMD4(CCC_Float, "op22_scope3d_hudfov", &g_op22_scope3d_hudfov, 2.f, 90.f); // OP22 (02.12 scope3d v2)
