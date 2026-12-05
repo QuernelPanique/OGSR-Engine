@@ -1432,13 +1432,28 @@ float CWeapon::op22_Scope3DVariableZoomFov(const Fvector2& range) const // OP22 
     return m_op22_scope3d_zoom_from_fov + (target_fov - m_op22_scope3d_zoom_from_fov) * blend;
 }
 
+// OP22 (05.12 zoom smooth) Stock dynamic zoom: ease from the shown factor to the new step (same curve and time as the
+// 3D variable zoom, op22_scope3d_zoom_smooth). Previously some scopes (AI AW 7.62) jumped between steps.
+float CWeapon::op22_SmoothZoomFactor() const
+{
+    const float duration = g_op22_scope3d_zoom_smooth;
+    if (duration <= 0.f || !(m_op22_zoom_from > 0.f) || !IsZoomed())
+        return m_fZoomFactor;
+    const float elapsed = float(Device.dwTimeGlobal - m_op22_zoom_start_ms) * 0.001f;
+    if (elapsed >= duration)
+        return m_fZoomFactor;
+    const float t = elapsed / duration;
+    const float blend = t * t * (3.f - 2.f * t);
+    return m_op22_zoom_from + (m_fZoomFactor - m_op22_zoom_from) * blend;
+}
+
 // OP22 (02.12 scope3d v2) Use the last optical zoom on exit after the stock factor is reset.
 float CWeapon::op22_Scope3DZoomFactor() const
 {
     // OP22 (03.12 scope3d all) Stock dynamic zoom resets its live factor in OnZoomOut.
     if (m_op22_scope3d_zoom_stock)
         // OP22 (04.12 review) A zero exit factor (profile reset mid exit) would give tan/0 -> FOV 180 in ogse_zoom.
-        return IsZoomed() || !(m_op22_scope3d_zoom_exit_factor > 0.f) ? GetZoomFactor() : m_op22_scope3d_zoom_exit_factor;
+        return IsZoomed() || !(m_op22_scope3d_zoom_exit_factor > 0.f) ? op22_SmoothZoomFactor() : m_op22_scope3d_zoom_exit_factor;
 
     // OP22 (03.12 scope3d v4 variable zoom) Continue the same optical transition through ADS entry and exit.
     if (const auto range = op22_Scope3DZoomRange(); range.y > 1.f) // OP22 (03.12 scope3d all)
@@ -1668,6 +1683,7 @@ void CWeapon::ZoomChange(bool inc)
         GetZoomData(m_fScopeZoomFactor, delta, min_zoom_factor);
 
         const float currentZoomFactor = m_fZoomFactor;
+        const float shownZoomFactor = op22_SmoothZoomFactor(); // OP22 (05.12 zoom smooth)
 
         if (Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system))
         {
@@ -1681,6 +1697,11 @@ void CWeapon::ZoomChange(bool inc)
         }
 
         wasChanged = !fsimilar(currentZoomFactor, m_fZoomFactor);
+        if (wasChanged) // OP22 (05.12 zoom smooth)
+        {
+            m_op22_zoom_from = shownZoomFactor;
+            m_op22_zoom_start_ms = Device.dwTimeGlobal;
+        }
 
         if (H_Parent() && !IsRotatingToZoom())
             m_fRTZoomFactor = m_fZoomFactor; // store current
@@ -2089,6 +2110,7 @@ void CWeapon::OnZoomOut()
             m_op22_scope3d_zoom_exit_factor = GetZoomFactor(); // OP22 (03.12 scope3d all)
     }
     is_second_zoom_offset_enabled = false; // OP22: every aim starts from the main sight
+    m_op22_zoom_from = 0.f; // OP22 (05.12 zoom smooth)
     m_fZoomFactor = Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system) ? 1.f : g_fov;
 
     if (m_bZoomMode)

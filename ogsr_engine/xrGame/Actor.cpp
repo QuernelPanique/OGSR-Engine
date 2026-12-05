@@ -807,7 +807,7 @@ float CActor::currentFOV()
     if (op22_AdsFovActive(pWeapon)) // OP22 (05.12 ads)
     {
         if (pWeapon->IsZoomed())
-            m_op22_ads_zoom_fov = zoom_fov_of(pWeapon->GetZoomFactor());
+            m_op22_ads_zoom_fov = zoom_fov_of(pWeapon->op22_SmoothZoomFactor()); // OP22 (05.12 zoom smooth)
         const float f = pWeapon->GetZRotatingFactor();
         const float s = f * f * (3.f - 2.f * f);
         return g_fov * (1.f - s) + m_op22_ads_zoom_fov * s;
@@ -820,7 +820,7 @@ float CActor::currentFOV()
     if (scope3d ||
         (eacFirstEye == cam_active && pWeapon && pWeapon->IsZoomed() && (!pWeapon->UseScopeTexture() || (!pWeapon->IsRotatingToZoom() && pWeapon->UseScopeTexture()))))
     {
-        const float zoom_factor = scope3d ? pWeapon->op22_Scope3DZoomFactor() : pWeapon->GetZoomFactor();
+        const float zoom_factor = scope3d ? pWeapon->op22_Scope3DZoomFactor() : pWeapon->op22_SmoothZoomFactor(); // OP22 (05.12 zoom smooth)
         const float zoom_fov = Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system)
             ? atanf(tanf(g_fov * (0.5f * PI / 180.f)) / zoom_factor) / (0.5f * PI / 180.f)
             : zoom_factor * 0.75f;

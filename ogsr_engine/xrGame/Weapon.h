@@ -275,6 +275,12 @@ protected:
     static constexpr int op22_scope3d_zoom_steps = 4; // OP22 (03.12 scope3d v4 variable zoom) Five stops.
     float m_op22_scope3d_zoom_from_fov{};
     u32 m_op22_scope3d_zoom_start_ms{};
+    // OP22 (05.12 zoom smooth) Stock dynamic zoom (ZoomChange) eases between steps like the 3D variable zoom.
+    float m_op22_zoom_from{};
+    u32 m_op22_zoom_start_ms{};
+public:
+    float op22_SmoothZoomFactor() const;
+protected:
     int m_op22_scope3d_zoom_step{};
     Fvector2 op22_Scope3DZoomRange() const; // OP22 (03.12 scope3d all) Optical magnification (min, max).
     float op22_Scope3DVariableZoomFov(const Fvector2& range) const;
