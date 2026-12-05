@@ -2,8 +2,74 @@
 #include "UIIconParams.h"
 #include "UIInventoryUtilities.h"
 
+// OP22 (05.12 wicons): иконки стволов рендером мировых моделей (tools/icons/render). Файл config\op22_wicons.ltx:
+//   [<секция ствола>] base = <секция иконки>; <обвес> = <секция иконки>, x, y (место в пикселях клетки 50, как scope_x/y)
+//   [<секция иконки>] icon_group, inv_grid_x/y/width/height (дробные клетки)
+// Размер иконки ствола в клетках прежний (inv_grid_width/height иконки = ствола). Нет файла/записи - как раньше.
+CInifile* CIconParams::op22_wicons()
+{
+    static CInifile* ini = nullptr;
+    static bool tried = false;
+    if (!tried)
+    {
+        tried = true;
+        string_path fn;
+        FS.update_path(fn, "$game_config$", "op22_wicons.ltx");
+        if (FS.exist(fn))
+        {
+            ini = xr_new<CInifile>(fn, TRUE, TRUE, FALSE);
+            Msg("~ [OP22 wicons] %s: %u sections", fn, u32(ini->sections().size()));
+        }
+    }
+    return ini;
+}
+
+void CIconParams::op22_LoadFrom(CInifile* ini, const shared_str& icon_sect, const shared_str& item_section)
+{
+    section = icon_sect;
+    icon_group = READ_IF_EXISTS(ini, r_u32, icon_sect, "icon_group", 0);
+    name = nullptr;
+    grid_width = ini->r_float(icon_sect, "inv_grid_width");
+    grid_height = ini->r_float(icon_sect, "inv_grid_height");
+    grid_x = ini->r_float(icon_sect, "inv_grid_x");
+    grid_y = ini->r_float(icon_sect, "inv_grid_y");
+    show_condition = READ_IF_EXISTS(pSettings, r_bool, item_section, "inv_show_condition", false);
+    op22_ui_show_condition = -1;
+    if (pSettings->line_exist(item_section, "ui_show_condition"))
+        op22_ui_show_condition = pSettings->r_bool(item_section, "ui_show_condition") ? 1 : 0;
+    loaded = true;
+}
+
+bool CIconParams::op22_LoadAddon(const shared_str& item_section, const shared_str& addon, Fvector2& offset)
+{
+    CInifile* ini = op22_wicons();
+    if (!ini || !item_section.size() || !addon.size() || !ini->section_exist(item_section) || !ini->line_exist(item_section, addon))
+        return false;
+    LPCSTR v = ini->r_string(item_section, addon.c_str());
+    if (_GetItemCount(v) < 3)
+        return false;
+    string256 sect, sx, sy;
+    _GetItem(v, 0, sect);
+    _GetItem(v, 1, sx);
+    _GetItem(v, 2, sy);
+    if (!ini->section_exist(sect))
+        return false;
+    op22_LoadFrom(ini, sect, addon);
+    offset.set(float(atof(sx)), float(atof(sy)));
+    return true;
+}
+
 void CIconParams::Load(const shared_str& item_section)
 {
+    if (CInifile* ini = op22_wicons(); ini && ini->section_exist(item_section) && ini->line_exist(item_section, "base")) // OP22 (05.12 wicons)
+    {
+        const shared_str base = ini->r_string(item_section, "base");
+        if (ini->section_exist(base))
+        {
+            op22_LoadFrom(ini, base, item_section);
+            return;
+        }
+    }
     // можно все описания иконок потом сгрудить в отдельный файл
     section = READ_IF_EXISTS(pSettings, r_string, item_section, "icon_section", item_section);
     icon_group = READ_IF_EXISTS(pSettings, r_u32, section, "icon_group", 0);

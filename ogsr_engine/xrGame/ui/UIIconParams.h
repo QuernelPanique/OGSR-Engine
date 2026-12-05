@@ -17,6 +17,10 @@ public:
     CIconParams(const shared_str& section) { Load(section); }
 
     void Load(const shared_str& item_section);
+    // OP22 (05.12 wicons): иконки стволов рендером мировых моделей - config\op22_wicons.ltx (нет файла/записи - как раньше)
+    static CInifile* op22_wicons();
+    void op22_LoadFrom(CInifile* ini, const shared_str& icon_sect, const shared_str& item_section);
+    bool op22_LoadAddon(const shared_str& item_section, const shared_str& addon, Fvector2& offset);
     ui_shader& get_shader() const;
     Frect& original_rect() const;
     void set_shader(CUIStatic*);

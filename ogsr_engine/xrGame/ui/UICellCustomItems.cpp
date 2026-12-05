@@ -242,6 +242,16 @@ bool CUIWeaponCellItem::is_silencer() { return object()->SilencerAttachable() &&
 
 bool CUIWeaponCellItem::is_launcher() { return object()->GrenadeLauncherAttachable() && object()->IsGrenadeLauncherAttached(); }
 
+// OP22 (05.12 wicons): иконка обвеса для этого ствола (рендер мировой модели, config\op22_wicons.ltx) и её место;
+// нет записи - иконка из секции обвеса и место <обвес>_x/_y ствола, как раньше
+Fvector2 CUIWeaponCellItem::op22_AddonIcon(eAddonType t, const shared_str& addon, CIconParams& params)
+{
+    Fvector2 off = m_addon_offset[t];
+    if (!params.op22_LoadAddon(object()->cNameSect(), addon, off))
+        params.Load(addon);
+    return off;
+}
+
 void CUIWeaponCellItem::CreateIcon(eAddonType t, CIconParams& params)
 {
     if (GetIcon(t))
@@ -272,9 +282,10 @@ void CUIWeaponCellItem::Update()
         {
             if (!GetIcon(eSilencer) || bForceReInitAddons)
             {
-                CIconParams params(object()->GetSilencerName());
+                CIconParams params;
+                const Fvector2 op22_off = op22_AddonIcon(eSilencer, object()->GetSilencerName(), params); // OP22 (05.12 wicons)
                 CreateIcon(eSilencer, params);
-                InitAddon(GetIcon(eSilencer), params, m_addon_offset[eSilencer], Heading());
+                InitAddon(GetIcon(eSilencer), params, op22_off, Heading());
             }
         }
         else
@@ -290,9 +301,10 @@ void CUIWeaponCellItem::Update()
         {
             if (!GetIcon(eScope) || bForceReInitAddons)
             {
-                CIconParams params(object()->GetScopeName());
+                CIconParams params;
+                const Fvector2 op22_off = op22_AddonIcon(eScope, object()->GetScopeName(), params); // OP22 (05.12 wicons)
                 CreateIcon(eScope, params);
-                InitAddon(GetIcon(eScope), params, m_addon_offset[eScope], Heading());
+                InitAddon(GetIcon(eScope), params, op22_off, Heading());
             }
         }
         else
@@ -308,9 +320,10 @@ void CUIWeaponCellItem::Update()
         {
             if (!GetIcon(eLauncher) || bForceReInitAddons)
             {
-                CIconParams params(object()->GetGrenadeLauncherName());
+                CIconParams params;
+                const Fvector2 op22_off = op22_AddonIcon(eLauncher, object()->GetGrenadeLauncherName(), params); // OP22 (05.12 wicons)
                 CreateIcon(eLauncher, params);
-                InitAddon(GetIcon(eLauncher), params, m_addon_offset[eLauncher], Heading());
+                InitAddon(GetIcon(eLauncher), params, op22_off, Heading());
             }
         }
         else
@@ -338,21 +351,21 @@ void CUIWeaponCellItem::InitAllAddons(CUIStatic* s_silencer, CUIStatic* s_scope,
 
     if (s_silencer)
     {
-        params.Load(*object()->GetSilencerName());
+        const Fvector2 op22_off = op22_AddonIcon(eSilencer, object()->GetSilencerName(), params); // OP22 (05.12 wicons)
         params.set_shader(s_silencer);
-        InitAddon(s_silencer, params, m_addon_offset[eSilencer], b_vertical);
+        InitAddon(s_silencer, params, op22_off, b_vertical);
     }
     if (s_scope)
     {
-        params.Load(*object()->GetScopeName());
+        const Fvector2 op22_off = op22_AddonIcon(eScope, object()->GetScopeName(), params); // OP22 (05.12 wicons)
         params.set_shader(s_scope);
-        InitAddon(s_scope, params, m_addon_offset[eScope], b_vertical);
+        InitAddon(s_scope, params, op22_off, b_vertical);
     }
     if (s_launcher)
     {
-        params.Load(*object()->GetGrenadeLauncherName());
+        const Fvector2 op22_off = op22_AddonIcon(eLauncher, object()->GetGrenadeLauncherName(), params); // OP22 (05.12 wicons)
         params.set_shader(s_launcher);
-        InitAddon(s_launcher, params, m_addon_offset[eLauncher], b_vertical);
+        InitAddon(s_launcher, params, op22_off, b_vertical);
     }
 }
 
@@ -453,19 +466,19 @@ CUIDragItem* CUIWeaponCellItem::CreateDragItem()
 
     if (GetIcon(eSilencer))
     {
-        params.Load(object()->GetSilencerName());
+        op22_AddonIcon(eSilencer, object()->GetSilencerName(), params); // OP22 (05.12 wicons)
         s_silencer = MakeAddonStatic(i, params);
     }
 
     if (GetIcon(eScope))
     {
-        params.Load(object()->GetScopeName());
+        op22_AddonIcon(eScope, object()->GetScopeName(), params); // OP22 (05.12 wicons)
         s_scope = MakeAddonStatic(i, params);
     }
 
     if (GetIcon(eLauncher))
     {
-        params.Load(object()->GetGrenadeLauncherName());
+        op22_AddonIcon(eLauncher, object()->GetGrenadeLauncherName(), params); // OP22 (05.12 wicons)
         s_launcher = MakeAddonStatic(i, params);
     }
 

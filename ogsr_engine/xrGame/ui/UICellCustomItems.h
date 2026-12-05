@@ -59,6 +59,7 @@ protected:
     void DestroyIcon(eAddonType);
     CUIStatic* GetIcon(eAddonType);
     void InitAddon(CUIStatic* s, CIconParams& params, Fvector2 offset, bool b_rotate);
+    Fvector2 op22_AddonIcon(eAddonType t, const shared_str& addon, CIconParams& params); // OP22 (05.12 wicons)
     void InitAllAddons(CUIStatic* s_silencer, CUIStatic* s_scope, CUIStatic* s_launcher, bool b_vertical);
     bool is_scope();
     bool is_silencer();
