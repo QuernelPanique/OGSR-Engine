@@ -85,7 +85,11 @@ void CDetailManager::cache_Decompress(Slot* S)
     Fvector* verts = g_pGameLevel->ObjectSpace.GetStaticVerts();
 
     if (0 == triCount)
+    {
+        if (!D.has_grass)
+            D.empty = true;
         return;
+    }
 
     // Build shading table
     float alpha255[dm_obj_in_slot][4];
@@ -220,7 +224,8 @@ void CDetailManager::cache_Decompress(Slot* S)
     };
 
     // Decompressing itself
-    for (u32 z = 0; z <= d_size; z++)
+    const u32 grass_rows = D.has_grass ? d_size + 1 : 0;
+    for (u32 z = 0; z < grass_rows; z++)
     {
         for (u32 x = 0; x <= d_size; x++)
         {
@@ -280,6 +285,12 @@ void CDetailManager::cache_Decompress(Slot* S)
             const Fvector position{x, D.vis.box.max.y, z};
             place(position, dm_obj_in_slot, true, yaw, scale);
         }
+    }
+
+    if (!D.has_grass && D.G[dm_obj_in_slot].items.empty())
+    {
+        D.empty = true;
+        return;
     }
 
     // Update bounds to more tight and real ones

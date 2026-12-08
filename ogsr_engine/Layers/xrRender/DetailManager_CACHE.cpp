@@ -36,8 +36,9 @@ void CDetailManager::cache_Task(int gx, int gz, Slot* D)
     auto& cover = D->G[dm_obj_in_slot];
     DetailSlot& DS = QueryDB(sx, sz, &cover.id);
 
-    D->empty = (DS.id0 == DetailSlot::ID_Empty) && (DS.id1 == DetailSlot::ID_Empty) && (DS.id2 == DetailSlot::ID_Empty) &&
-        (DS.id3 == DetailSlot::ID_Empty) && (cover.id == DetailSlot::ID_Empty);
+    D->has_grass = DS.id0 != DetailSlot::ID_Empty || DS.id1 != DetailSlot::ID_Empty ||
+        DS.id2 != DetailSlot::ID_Empty || DS.id3 != DetailSlot::ID_Empty;
+    D->empty = !D->has_grass && cover.id == DetailSlot::ID_Empty;
 
     // Unpacking
     const u32 old_type = D->type;

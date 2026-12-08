@@ -272,7 +272,7 @@ void CDetailManager::UpdateVisibleM()
                 }
 
                 // Add to visibility structures
-                if (Device.dwFrame > S.frame)
+                if (S.has_grass && Device.dwFrame > S.frame)
                 {
                     // Calc fade factor	(per slot)
                     const float dist_sqr = EYE.distance_to_sqr(S.vis.sphere.P);

@@ -77,6 +77,7 @@ private:
         vis_data vis; //
         SlotPart G[dm_obj_in_slot + 1]; // OP22: the last part is independent ground cover
         bool hidden;
+        bool has_grass{};
 
         Slot()
             : G{}
