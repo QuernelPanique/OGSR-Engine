@@ -125,6 +125,31 @@ void CDetailManager::Load()
     dtSlots = (DetailSlot*)m_slots->pointer();
     m_slots->close();
 
+    // OP22: separate per-cell model indices. Leave the stock four palettes intact.
+    ground_cover.clear();
+    if (IReader* cover = dtFS->open_chunk(detail_ground_cover_chunk))
+    {
+        const size_t cells = size_t(dtH.size_x) * dtH.size_z;
+        if (cover->length() == cells)
+        {
+            const auto* begin = static_cast<const u8*>(cover->pointer());
+            const auto* end = begin + cells;
+            const auto valid_id = [this](const u8 id) {
+                return id == DetailSlot::ID_Empty ||
+                    (id < DetailSlot::ID_Empty && id < objects.size() && objects[id].m_Flags.is(DO_GROUND_COVER));
+            };
+            if (std::all_of(begin, end, valid_id))
+                ground_cover.assign(begin, end);
+        }
+        cover->close();
+        if (ground_cover.empty())
+            Msg("! [op22_ground_cover] invalid detail data. Ground cover skipped.");
+        else
+            Msg("* [op22_ground_cover] %u cells loaded",
+                static_cast<u32>(std::count_if(ground_cover.begin(), ground_cover.end(),
+                    [](const u8 id) { return id != DetailSlot::ID_Empty; })));
+    }
+
     // Initialize 'vis' and 'cache'
     m_visibles.resize(objects.size());
 
@@ -150,6 +175,7 @@ void CDetailManager::Unload()
     for (auto& object : objects)
         object.Unload();
     objects.clear();
+    ground_cover.clear();
 
     for (auto& vec : m_visibles)
         vec.clear();
@@ -262,8 +288,9 @@ void CDetailManager::UpdateVisibleM()
                     const float alpha_i = 1.f - alpha;
                     const float dist_sq_rcp = 1.f / dist_sqr;
 
-                    for (auto& sp : S.G)
+                    for (u32 part = 0; part < dm_obj_in_slot; ++part)
                     {
+                        auto& sp = S.G[part];
                         if (sp.id == DetailSlot::ID_Empty)
                             continue;
 
@@ -323,6 +350,35 @@ void CDetailManager::UpdateVisibleM()
                                 Item.alpha = Item.alpha_target;
                             }
                         }
+                    }
+                }
+
+                // OP22: cover fades over the last six metres without grass height or SSA.
+                auto& cover = S.G[dm_obj_in_slot];
+                if (!cover.items.empty())
+                {
+                    cover.r_items.clear();
+                    for (auto& item : cover.items)
+                    {
+                        constexpr float near_sqr = 16.f * 16.f;
+                        constexpr float far_sqr = 22.f * 22.f;
+                        const float distance = EYE.distance_to_sqr(item.xform.c);
+                        if (distance >= far_sqr)
+                            continue;
+
+                        const float fade = std::clamp((far_sqr - distance) / (far_sqr - near_sqr), 0.f, 1.f);
+                        const float scale = item.scale_calculated = item.scale * fade;
+                        const Fmatrix& m = item.xform;
+                        item.data.data[0] = m._11 * scale;
+                        item.data.data[1] = m._21 * scale;
+                        item.data.data[2] = m._31 * scale;
+                        item.data.data[4] = m._12 * scale;
+                        item.data.data[5] = m._22 * scale;
+                        item.data.data[6] = m._32 * scale;
+                        item.data.data[8] = m._13 * scale;
+                        item.data.data[9] = m._23 * scale;
+                        item.data.data[10] = m._33 * scale;
+                        cover.r_items.push_back(&item);
                     }
                 }
 

@@ -107,6 +107,118 @@ void CDetailManager::cache_Decompress(Slot* S)
     Fbox Bounds;
     Bounds.invalidate();
 
+    const auto place = [&](Fvector Item_P, u32 index, bool ground, float yaw, float cover_size) {
+        // Position (Y)
+        float y = D.vis.box.min.y - 5;
+        constexpr Fvector dir{0.f, -1.f, 0.f};
+        Fvector3 terrain_normal{};
+
+        float r_u, r_v, r_range;
+        for (u32 tid = 0; tid < triCount; tid++)
+        {
+            CDB::TRI& T = tris[xrc.r_begin()[tid].id];
+            SGameMtl* mtl = GMLib.GetMaterialByIdx(T.material);
+            if (mtl->Flags.test(SGameMtl::flPassable))
+                continue;
+
+            Fvector Tv[3] = {verts[T.verts[0]], verts[T.verts[1]], verts[T.verts[2]]};
+            if (CDB::TestRayTri(Item_P, dir, Tv, r_u, r_v, r_range, TRUE))
+            {
+                if (r_range >= 0)
+                {
+                    float y_test = Item_P.y - r_range;
+                    if (y_test > y)
+                    {
+                        y = y_test;
+                        terrain_normal.mknormal(Tv[0], Tv[1], Tv[2]);
+                    }
+                    else if (!ground)
+                        terrain_normal.mknormal(Tv[0], Tv[1], Tv[2]);
+                }
+            }
+        }
+
+        // Slope Limit
+        const float DotP = terrain_normal.dotproduct(dir);
+        const float min_up = ground ? .90f : 1.0f - Random.randF(ps_ssfx_terrain_grass_slope * 0.8f, ps_ssfx_terrain_grass_slope);
+        if (DotP > -min_up)
+            return;
+
+        if (y < D.vis.box.min.y)
+            return;
+        Item_P.y = y + (ground ? .006f : 0.f);
+
+        auto& Item = D.G[index].items.emplace_back();
+        const CDetail& Dobj = objects.at(D.G[index].id);
+
+        // Angles and scale
+        Item.scale = ground ? std::lerp(Dobj.m_fMinScale, Dobj.m_fMaxScale, cover_size)
+                            : Random.randF(Dobj.m_fMinScale * .5f, Dobj.m_fMaxScale * .9f) * ps_current_detail_scale;
+        if (ground)
+        {
+            Item.alpha = 1.f;
+            Item.alpha_target = 1.f;
+        }
+        // X-Form BBox
+        Fmatrix mScale, mXform;
+        Fbox ItemBB;
+
+        Item.xform.rotateY(ground ? PI_MUL_2 * yaw : Random.randF(0, PI_MUL_2));
+
+        // Terrain Alignment
+        if (ground || ps_ssfx_terrain_grass_align)
+        {
+            // Current matrix
+            const Fmatrix CurrMatrix = Item.xform;
+            // Align to terrain
+            Item.xform.j.set(terrain_normal);
+            Fvector::generate_orthonormal_basis(Item.xform.j, Item.xform.i, Item.xform.k);
+            // Apply random rotation from old matrix
+            Item.xform.mulB_43(CurrMatrix);
+        }
+
+        Item.xform.translate_over(Item_P);
+
+        mScale.scale(Item.scale, Item.scale, Item.scale);
+        mXform.mul_43(Item.xform, mScale);
+
+        ItemBB.xform(Dobj.bv_bb, mXform);
+        Bounds.merge(ItemBB);
+
+#ifdef DEBUG
+        if (det_render_debug)
+            draw_obb(mXform, color_rgba(255, 0, 0, 255)); // Fmatrix().mul_43( mXform, Fmatrix().scale(5,5,5) )
+#endif
+
+        // clamp для hemi перенесен сюда из вершинного шейдера:
+        // Some spots are bugged ( Full black ), better if we limit the value till a better solution.
+        float c_hemi = std::clamp(DS.r_qclr(DS.c_hemi, 15), 0.05f, 1.0f);
+
+        // init xform and terrain normal
+        const Fmatrix& M = Item.xform;
+
+        Item.data = {M._11,
+                     M._21,
+                     M._31,
+                     M._41,
+                     M._12,
+                     M._22,
+                     M._32,
+                     M._42,
+                     M._13,
+                     M._23,
+                     M._33,
+                     M._43,
+                     c_hemi,
+                     Item.alpha,
+                     static_cast<float>(Dobj.m_Flags.is(DO_NO_WAVING)),
+                     0.f,
+                     ground ? 0.f : terrain_normal.x,
+                     ground ? 1.f : terrain_normal.y,
+                     ground ? 0.f : terrain_normal.z,
+                     0.f};
+    };
+
     // Decompressing itself
     for (u32 z = 0; z <= d_size; z++)
     {
@@ -138,113 +250,35 @@ void CDetailManager::cache_Decompress(Slot* S)
             else
                 index = selected[Random.randI(selected.size())];
 
-            CDetail& Dobj = objects.at(DS.r_id(index));
-
             // Position (XZ)
             float rx = (float(x) / float(d_size)) * dm_slot_size + D.vis.box.min.x;
             float rz = (float(z) / float(d_size)) * dm_slot_size + D.vis.box.min.z;
 
             Fvector Item_P{rx + Random.randFs(jitter), D.vis.box.max.y, rz + Random.randFs(jitter)};
 
-            // Position (Y)
-            float y = D.vis.box.min.y - 5;
-            constexpr Fvector dir{0.f, -1.f, 0.f};
-            Fvector3 terrain_normal{};
+            place(Item_P, index, false, 0.f, 0.f);
+        }
+    }
 
-            float r_u, r_v, r_range;
-            for (u32 tid = 0; tid < triCount; tid++)
-            {
-                CDB::TRI& T = tris[xrc.r_begin()[tid].id];
-                SGameMtl* mtl = GMLib.GetMaterialByIdx(T.material);
-                if (mtl->Flags.test(SGameMtl::flPassable))
-                    continue;
-
-                Fvector Tv[3] = {verts[T.verts[0]], verts[T.verts[1]], verts[T.verts[2]]};
-                if (CDB::TestRayTri(Item_P, dir, Tv, r_u, r_v, r_range, TRUE))
-                {
-                    if (r_range >= 0)
-                    {
-                        float y_test = Item_P.y - r_range;
-                        if (y_test > y)
-                            y = y_test;
-                        terrain_normal.mknormal(Tv[0], Tv[1], Tv[2]);
-                    }
-                }
-            }
-
-            // Slope Limit
-            const float DotP = terrain_normal.dotproduct(dir);
-            if (DotP > -(1.0f - Random.randF(ps_ssfx_terrain_grass_slope * 0.8f, ps_ssfx_terrain_grass_slope)))
-                continue;
-
-            if (y < D.vis.box.min.y)
-                continue;
-            Item_P.y = y;
-
-            auto& Item = D.G[index].items.emplace_back();
-
-            // Angles and scale
-            Item.scale = Random.randF(Dobj.m_fMinScale * 0.5f, Dobj.m_fMaxScale * 0.9f);
-
-            Item.scale *= ps_current_detail_scale;
-            // X-Form BBox
-            Fmatrix mScale, mXform;
-            Fbox ItemBB;
-
-            Item.xform.rotateY(Random.randF(0, PI_MUL_2));
-
-            // Terrain Alignment
-            if (ps_ssfx_terrain_grass_align)
-            {
-                // Current matrix
-                const Fmatrix CurrMatrix = Item.xform;
-                // Align to terrain
-                Item.xform.j.set(terrain_normal);
-                Fvector::generate_orthonormal_basis(Item.xform.j, Item.xform.i, Item.xform.k);
-                // Apply random rotation from old matrix
-                Item.xform.mulB_43(CurrMatrix);
-            }
-
-            Item.xform.translate_over(Item_P);
-
-            mScale.scale(Item.scale, Item.scale, Item.scale);
-            mXform.mul_43(Item.xform, mScale);
-
-            ItemBB.xform(Dobj.bv_bb, mXform);
-            Bounds.merge(ItemBB);
-
-#ifdef DEBUG
-            if (det_render_debug)
-                draw_obb(mXform, color_rgba(255, 0, 0, 255)); // Fmatrix().mul_43( mXform, Fmatrix().scale(5,5,5) )
-#endif
-
-            // clamp для hemi перенесен сюда из вершинного шейдера:
-            // Some spots are bugged ( Full black ), better if we limit the value till a better solution.
-            float c_hemi = std::clamp(DS.r_qclr(DS.c_hemi, 15), 0.05f, 1.0f);
-
-            // init xform and terrain normal
-            const Fmatrix& M = Item.xform;
-
-            Item.data = {M._11,
-                         M._21,
-                         M._31,
-                         M._41,
-                         M._12,
-                         M._22,
-                         M._32,
-                         M._42,
-                         M._13,
-                         M._23,
-                         M._33,
-                         M._43,
-                         c_hemi,
-                         Item.alpha,
-                         static_cast<float>(Dobj.m_Flags.is(DO_NO_WAVING)),
-                         0.f,
-                         terrain_normal.x,
-                         terrain_normal.y,
-                         terrain_normal.z,
-                         0.f};
+    // OP22: an independent one-metre grid. Seed by world cell and quadrant,
+    // keeping the same positions across cache moves and preserving grass randomness.
+    if (D.G[dm_obj_in_slot].id != DetailSlot::ID_Empty)
+    {
+        u32 seed = (static_cast<u32>(D.sx) * 0x9E3779B9u) ^ (static_cast<u32>(D.sz) * 0x85EBCA6Bu);
+        const auto roll = [&seed]() {
+            u32 value = (seed += 0x9E3779B9u);
+            value = (value ^ (value >> 16)) * 0x21F0AAADu;
+            value = (value ^ (value >> 15)) * 0x735A2D97u;
+            return static_cast<float>((value ^ (value >> 15)) >> 8) * (1.f / 16777216.f);
+        };
+        for (u32 quadrant = 0; quadrant < 4; ++quadrant)
+        {
+            const float x = D.sx * dm_slot_size + .5f + float(quadrant & 1u) + .4f * (roll() - .5f);
+            const float z = D.sz * dm_slot_size + .5f + float(quadrant >> 1) + .4f * (roll() - .5f);
+            const float yaw = roll();
+            const float scale = roll();
+            const Fvector position{x, D.vis.box.max.y, z};
+            place(position, dm_obj_in_slot, true, yaw, scale);
         }
     }
 

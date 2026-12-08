@@ -55,7 +55,7 @@ void CDetailManager::hw_Render(CBackend& cmd_list, const bool shadows, light* L)
     {
         auto& vis = m_visibles.at(O++); // by object index
 
-        if (vis.empty())
+        if (vis.empty() || (shadows && object.m_Flags.is(DO_GROUND_COVER)))
             continue;
 
         if (ref_pass& pass = object.shader->E[0]->passes[0]; !last_pass || !pass->equal(*last_pass))

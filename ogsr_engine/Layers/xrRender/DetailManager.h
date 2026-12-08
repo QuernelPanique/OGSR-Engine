@@ -75,7 +75,7 @@ private:
         };
         int sx, sz; // координаты слота X x Y
         vis_data vis; //
-        SlotPart G[dm_obj_in_slot]; //
+        SlotPart G[dm_obj_in_slot + 1]; // OP22: the last part is independent ground cover
         bool hidden;
 
         Slot()
@@ -112,6 +112,7 @@ private:
     DetailHeader dtH;
     DetailSlot* dtSlots; // note: pointer into VFS
     DetailSlot DS_empty;
+    xr_vector<u8> ground_cover;
 
     xr_vector<CDetail> objects;
     xr_vector<vis_list_inner> m_visibles; // per object store vector of pointer to draw items
@@ -139,7 +140,7 @@ private:
     void MT_CALC();
 
     // get unpacked slot
-    DetailSlot& QueryDB(int sx, int sz);
+    DetailSlot& QueryDB(int sx, int sz, u32* cover_id = nullptr);
 
     void cache_Initialize();
     void cache_Update(int sx, int sz, const Fvector& view);

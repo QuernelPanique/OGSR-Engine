@@ -33,9 +33,11 @@ void CDetailManager::cache_Task(int gx, int gz, Slot* D)
 {
     const int sx = cg2w_X(gx);
     const int sz = cg2w_Z(gz);
-    DetailSlot& DS = QueryDB(sx, sz);
+    auto& cover = D->G[dm_obj_in_slot];
+    DetailSlot& DS = QueryDB(sx, sz, &cover.id);
 
-    D->empty = (DS.id0 == DetailSlot::ID_Empty) && (DS.id1 == DetailSlot::ID_Empty) && (DS.id2 == DetailSlot::ID_Empty) && (DS.id3 == DetailSlot::ID_Empty);
+    D->empty = (DS.id0 == DetailSlot::ID_Empty) && (DS.id1 == DetailSlot::ID_Empty) && (DS.id2 == DetailSlot::ID_Empty) &&
+        (DS.id3 == DetailSlot::ID_Empty) && (cover.id == DetailSlot::ID_Empty);
 
     // Unpacking
     const u32 old_type = D->type;
@@ -54,6 +56,8 @@ void CDetailManager::cache_Task(int gx, int gz, Slot* D)
         SP.items.clear();
         SP.r_items.clear();
     }
+    cover.items.clear();
+    cover.r_items.clear();
 
     if (old_type != stPending)
     {
@@ -224,13 +228,18 @@ void CDetailManager::cache_Update(int v_x, int v_z, const Fvector& view)
     }
 }
 
-DetailSlot& CDetailManager::QueryDB(int sx, int sz)
+DetailSlot& CDetailManager::QueryDB(int sx, int sz, u32* cover_id)
 {
+    if (cover_id)
+        *cover_id = DetailSlot::ID_Empty;
+
     const int db_x = sx + dtH.offs_x;
     const int db_z = sz + dtH.offs_z;
     if ((db_x >= 0) && (db_x < int(dtH.size_x)) && (db_z >= 0) && (db_z < int(dtH.size_z)))
     {
-        const u32 linear_id = db_z * dtH.size_x + db_x;
+        const size_t linear_id = size_t(db_z) * dtH.size_x + db_x;
+        if (cover_id && !ground_cover.empty())
+            *cover_id = ground_cover[linear_id];
         return dtSlots[linear_id];
     }
     else
