@@ -6,6 +6,78 @@
 
 #include "uber_deffer.h"
 #include "blender_BmmD.h"
+#include "DetailManager.h"
+#include <array>
+
+namespace
+{
+// OP22: bind each material's cleaned maps only while its level has 3D relief.
+struct GroundReliefSetup final : R_constant_setup
+{
+    unsigned mask = 0;
+
+    void setup(CBackend& cmd_list, R_constant* constant) override
+    {
+        const auto* details = RImplementation.Details;
+        const bool active = psDeviceFlags.is(rsDetails) && details && details->HasGroundRelief();
+        cmd_list.set_c(constant, active ? float(mask) : 0.f, 0.f, 0.f, 0.f);
+    }
+};
+
+bool groundReliefTexture(string256& replacement, LPCSTR name, LPCSTR suffix)
+{
+    constexpr char prefix[] = "cp22\\ground_relief\\";
+    if (sizeof(prefix) + strlen(name) + strlen(suffix) > sizeof(replacement))
+        return false;
+    strconcat(sizeof(replacement), replacement, prefix, name, suffix);
+    string_path filename;
+    return FS.exist(filename, "$game_textures$", replacement, ".dds") != nullptr;
+}
+
+void bindGroundRelief(CBlender_Compile& C, const std::array<LPCSTR, 4>& detail)
+{
+    constexpr LPCSTR colorSlots[]{"s_relief_color_r", "s_relief_color_g", "s_relief_color_b", "s_relief_color_a"};
+    constexpr LPCSTR normalSlots[]{"s_relief_normal_r", "s_relief_normal_g", "s_relief_normal_b", "s_relief_normal_a"};
+    constexpr LPCSTR heightSlots[]{"s_relief_height_r", "s_relief_height_g", "s_relief_height_b", "s_relief_height_a"};
+    unsigned mask = 0;
+    string256 cleaned;
+    if (groundReliefTexture(cleaned, C.L_textures[0].c_str(), ""))
+    {
+        C.r_dx10Texture("s_relief_base", cleaned);
+        mask |= 16;
+    }
+    for (unsigned index = 0; index < detail.size(); ++index)
+    {
+        const auto name = detail[index];
+        if (!groundReliefTexture(cleaned, name, ""))
+            continue;
+        mask |= 1u << index;
+        C.r_dx10Texture(colorSlots[index], cleaned);
+        if (!groundReliefTexture(cleaned, name, "_bump"))
+            strconcat(sizeof(cleaned), cleaned, name, "_bump");
+        C.r_dx10Texture(normalSlots[index], cleaned);
+        if (ps_op22_terrain_height)
+        {
+            if (!groundReliefTexture(cleaned, name, "_bump#"))
+            {
+                strconcat(sizeof(cleaned), cleaned, name, "_bump#");
+                string_path filename;
+                if (!FS.exist(filename, "$game_textures$", cleaned, ".dds"))
+                    groundReliefTexture(cleaned, name, "");
+            }
+            C.r_dx10Texture(heightSlots[index], cleaned);
+        }
+    }
+
+    static auto masks = [] {
+        std::array<GroundReliefSetup, 32> values;
+        for (unsigned index = 0; index < values.size(); ++index)
+            values[index].mask = index;
+        return values;
+    }();
+    C.r_Constant("op22_ground_relief_mask", &masks[mask]);
+}
+}
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -132,6 +204,7 @@ void CBlender_BmmD::Compile(CBlender_Compile& C)
             height_tex(oB_Name, "s_height_b");
             height_tex(oA_Name, "s_height_a");
         }
+        bindGroundRelief(C, {oR_Name, oG_Name, oB_Name, oA_Name});
 
         C.r_dx10Sampler("smp_base");
         C.r_dx10Sampler("smp_linear");
