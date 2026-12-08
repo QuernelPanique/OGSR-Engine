@@ -13,8 +13,8 @@ on:
     types:
       - created
 
-# OP22: быстрая сборка для прототипа - кэш сторонних библиотек и промежуточных файлов, время файлов из git,
-# без LTCG (WholeProgramOptimization=false). Полная - ручной запуск с full=true или релиз.
+# OP22: каждый Windows runner собирает движок из текущего checkout. Кэшируются только компоненты.
+# Быстрая сборка отключает LTCG. Полная включается при full=true или релизе.
 env:
   OP22_FULL: ${{ github.event_name == 'release' || inputs.full == true }}
 
@@ -34,26 +34,6 @@ jobs:
             ConfigurationReal: Release
     steps:
     - uses: actions/checkout@v7.0.1
-      with:
-        fetch-depth: 0
-
-    - name: Restore file mtimes from git (incremental build)
-      shell: python
-      run: |
-        import os, subprocess
-        out = subprocess.run(['git', '-c', 'core.quotepath=off', 'log', '--format=%x00%ct', '--name-only', '--no-renames'],
-                             capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
-        seen, t = set(), None
-        for line in out.splitlines():
-            if line.startswith('\x00'):
-                t = int(line[1:])
-                continue
-            if not line or line in seen or t is None:
-                continue
-            seen.add(line)
-            if os.path.isfile(line):
-                os.utime(line, (t, t))
-        print('files:', len(seen))
 
     - name: Cache components
       id: deps
@@ -78,34 +58,6 @@ jobs:
       if: steps.deps.outputs.cache-hit != 'true'
       run: |
         ${{ github.workspace }}/Update_Components.cmd
-
-    - name: Identify compiler for build cache
-      id: toolchain
-      if: env.OP22_FULL != 'true'
-      shell: pwsh
-      run: |
-        $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-        $vsroot = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-        if (!$vsroot) { throw "Visual C++ installation not found" }
-        $vcversion = (Get-Content "$vsroot\VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt").Trim()
-        $compiler = "$vsroot\VC\Tools\MSVC\$vcversion\bin\Hostx64\x64\cl.exe"
-        $compilerHash = (Get-FileHash $compiler -Algorithm SHA256).Hash.ToLowerInvariant()
-        "key=$env:ImageVersion-$vcversion-$compilerHash" >> $env:GITHUB_OUTPUT
-        Write-Host "Build cache toolchain: $env:ImageVersion / $vcversion / $compilerHash"
-
-    - name: Cache build
-      if: env.OP22_FULL != 'true'
-      uses: actions/cache@v6.1.0
-      with:
-        path: |
-          ogsr_engine/_TEMP
-          ogsr_engine/_LIB
-          3rd_party/_TEMP
-          3rd_party/_LIB
-          bin_x64
-        # OP22: кэш у каждой конфигурации свой - TRACY_ENABLE меняет код, объекты смешивать нельзя
-        key: build-fast-v2-${{ steps.toolchain.outputs.key }}-${{ hashFiles('**/*.vcxproj', '**/*.props') }}-${{ matrix.Platform }}-${{ matrix.Configuration }}-${{ github.sha }}
-        restore-keys: build-fast-v2-${{ steps.toolchain.outputs.key }}-${{ hashFiles('**/*.vcxproj', '**/*.props') }}-${{ matrix.Platform }}-${{ matrix.Configuration }}-
 
     - name: Setup MSBuild
       uses: microsoft/setup-msbuild@v3
