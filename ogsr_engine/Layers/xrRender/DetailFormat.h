@@ -8,6 +8,7 @@
 #define DO_NO_WAVING 0x0001
 #define DO_GROUND_COVER 0x0002 // OP22: fixed-size litter with independent placement
 
+constexpr u32 detail_exact_cover_chunk = 0x4F503233; // OP22: UV-projected anchors
 constexpr u32 detail_ground_cover_chunk = 0x4F503232;
 
 struct DetailHeader

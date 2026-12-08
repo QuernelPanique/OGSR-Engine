@@ -5,6 +5,7 @@
 #pragma once
 
 #include "detailformat.h"
+#include "ExactGroundCover.h"
 #include "detailmodel.h"
 
 const int dm_max_decompress = 7;
@@ -35,6 +36,7 @@ struct DetailVertData
 class ECORE_API CDetailManager
 {
 public:
+    bool HasGroundRelief() const noexcept { return exact_view.instance_count != 0; }
     static constexpr float max_fade_distance = 99999.f;
 
 private:
@@ -114,6 +116,11 @@ private:
     DetailSlot* dtSlots; // note: pointer into VFS
     DetailSlot DS_empty;
     xr_vector<u8> ground_cover;
+    IReader* exact_reader{};
+    op22::cover::View exact_view;
+    xr_vector<SlotPart> exact_parts;
+    void UpdateExactCover(const Fvector& eye);
+    void CloseExactCover();
 
     xr_vector<CDetail> objects;
     xr_vector<vis_list_inner> m_visibles; // per object store vector of pointer to draw items

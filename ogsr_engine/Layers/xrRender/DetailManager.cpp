@@ -67,6 +67,9 @@ CDetailManager::CDetailManager()
 
 CDetailManager::~CDetailManager()
 {
+    if (awaiter.valid())
+        awaiter.wait();
+    CloseExactCover();
     if (dtFS)
     {
         FS.r_close(dtFS);
@@ -150,6 +153,26 @@ void CDetailManager::Load()
                     [](const u8 id) { return id != DetailSlot::ID_Empty; })));
     }
 
+    exact_reader = dtFS->open_chunk(detail_exact_cover_chunk);
+    if (exact_reader)
+    {
+        if (exact_view.open(exact_reader->pointer(), exact_reader->length(), dtH.size_x, dtH.size_z,
+                dtH.offs_x, dtH.offs_z, dm_slot_size, objects.size(), [this](u32 id) {
+                    return id < objects.size() && objects[id].m_Flags.is(DO_GROUND_COVER);
+                }))
+        {
+            exact_parts.resize(exact_view.model_count);
+            for (u32 i=0; i<exact_view.model_count; ++i)
+                exact_parts[i].id = exact_view.word(exact_view.models,i);
+            Msg("* [op22_ground_cover] exact UV anchors loaded, %u models", exact_view.model_count);
+        }
+        else
+        {
+            Msg("! [op22_ground_cover] invalid exact UV data, using legacy cover");
+            CloseExactCover();
+        }
+    }
+
     // Initialize 'vis' and 'cache'
     m_visibles.resize(objects.size());
 
@@ -172,6 +195,7 @@ void CDetailManager::Unload()
         check_lock.unlock();
     }
 
+    CloseExactCover();
     for (auto& object : objects)
         object.Unload();
     objects.clear();
@@ -198,6 +222,59 @@ static float go_to_target(float& current, const float target)
         return 0.f;
     }
     return current < target ? r_value : -r_value;
+}
+
+void CDetailManager::CloseExactCover()
+{
+    exact_parts.clear();
+    exact_view = {};
+    if (exact_reader)
+    {
+        exact_reader->close();
+        exact_reader = nullptr;
+    }
+}
+
+void CDetailManager::UpdateExactCover(const Fvector& eye)
+{
+    if (!exact_reader)
+        return;
+
+    for (auto& part : exact_parts)
+    {
+        part.r_items.clear();
+        part.items.clear();
+    }
+    op22::cover::nearby(exact_view, dtH.size_x, dtH.size_z, dtH.offs_x, dtH.offs_z, dm_slot_size,
+        eye.x, eye.y, eye.z, [&](size_t cell, const op22::cover::Anchor& a, float fade) {
+            auto& part = exact_parts[a.model];
+            auto& item = part.items.emplace_back();
+            const float cs = _cos(a.yaw), sn = _sin(a.yaw);
+            const double tangent_y = double(a.nz)*sn - double(a.nx)*cs;
+            const double inverse = 1. / std::hypot(double(a.ny), tangent_y);
+            Fvector x{float(a.ny*inverse*cs), float(tangent_y*inverse), float(-a.ny*inverse*sn)};
+            Fvector up{a.nx,a.ny,a.nz}, z;
+            up.normalize();
+            z.crossproduct(x,up);
+            x.mul(a.sx*fade);
+            up.mul(a.sy*fade);
+            z.mul(a.sz*fade);
+            item.xform.c.set(a.x,a.y,a.z);
+            item.alpha = item.alpha_target = item.scale_calculated = 1.f;
+            auto& ds = dtSlots[cell];
+            const float hemi = std::clamp(ds.r_qclr(ds.c_hemi,15), .05f, 1.f);
+            item.data = {x.x,up.x,z.x,a.x, x.y,up.y,z.y,a.y, x.z,up.z,z.z,a.z,
+                hemi,1.f,static_cast<float>(objects[part.id].m_Flags.is(DO_NO_WAVING)),0.f, 0.f,1.f,0.f,0.f};
+        });
+    // OP22: publish pointers only after all item vectors have stopped growing.
+    for (auto& part : exact_parts)
+    {
+        if (part.items.empty())
+            continue;
+        for (auto& item : part.items)
+            part.r_items.push_back(&item);
+        m_visibles[part.id].push_back(&part.r_items);
+    }
 }
 
 void CDetailManager::UpdateVisibleM()
@@ -395,6 +472,7 @@ void CDetailManager::UpdateVisibleM()
             }
         }
     }
+    UpdateExactCover(EYE);
     Device.Statistic->RenderDUMP_DT_VIS.End();
 
     // update alpha. it takes time but still much faster than update during render

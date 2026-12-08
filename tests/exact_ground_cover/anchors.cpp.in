@@ -1,0 +1,90 @@
+#include "ExactGroundCover.h"
+#include <cassert>
+#include <vector>
+#include <array>
+#include <thread>
+#include <limits>
+using namespace op22::cover;
+struct Fvector {
+    float x,y,z;
+    void set(float a,float b,float c) { x=a;y=b;z=c; }
+    void normalize() {mul(1.f/std::sqrt(x*x+y*y+z*z));}
+    void mul(float v) {x*=v;y*=v;z*=v;}
+    void crossproduct(Fvector a,Fvector b) {set(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);}
+};
+const auto _cos=[](float x){return std::cos(x);};
+const auto _sin=[](float x){return std::sin(x);};
+constexpr unsigned DO_NO_WAVING=1;
+struct Item { struct {Fvector c;} xform; float alpha,alpha_target,scale_calculated; std::array<float,20> data;};
+struct Part {unsigned id; std::vector<Item> items; std::vector<Item*> r_items;};
+struct CDetailManager {
+    bool exact_reader=true;
+    View exact_view;
+    std::array<Part,2> exact_parts{};
+    struct {unsigned size_x=2,size_z=1; int offs_x=1,offs_z=0;} dtH;
+    float dm_slot_size=2;
+    struct Slot {unsigned c_hemi=12; float r_qclr(unsigned n,unsigned m){return float(n)/m;}} dtSlots[2];
+    struct Object {struct Flags { bool is(unsigned)const{return true;} } m_Flags;} objects[13];
+    std::array<std::vector<std::vector<Item*>*>,13> m_visibles;
+    void UpdateExactCover(const Fvector&);
+};
+ // IMPLEMENTATION
+template<class T> void append(std::vector<unsigned char>& b,const T& t){
+    auto* p=reinterpret_cast<const unsigned char*>(&t);b.insert(b.end(),p,p+sizeof t);
+}
+int main() {
+    CDetailManager d;
+    auto& v=d.exact_view;
+    std::vector<unsigned char> bytes;
+    for(Word x:{1,2,2,3,12,10,0,2,3}) append(bytes,x);
+    const Anchor a{0,-1,50,0,0,0,1,0,2,3,4};
+    const Anchor b{1,-1,50,0,1.57079633f,0,.8f,.6f,2,1,3};
+    const Anchor c{0,1,50,0,0,0,1,0,2,3,4};
+    append(bytes,a);append(bytes,b);append(bytes,c);
+    auto valid=[&]{return v.open(bytes.data(),bytes.size(),2,1,1,0,2,13,[](Word id){return id==12||id==10;});};
+    assert(valid());
+    d.exact_parts[0].id=12;d.exact_parts[1].id=10;
+    auto collect=[&](Fvector pos){
+        for(auto& l:d.m_visibles)l.clear();
+        d.UpdateExactCover(pos);
+    };
+    for(int repeat=0;repeat<50;++repeat) {
+        collect({0,50,0});
+        auto& p=d.exact_parts[0];
+        assert(d.m_visibles[12][0]==&p.r_items && p.r_items.size()==2 && d.m_visibles[10].size()==1);
+        assert(p.r_items[0]->data[0]==2 && p.r_items[0]->data[5]==3 && p.r_items[0]->data[10]==4);
+        assert(p.r_items[0]->data[3]==-1 && p.r_items[0]->data[7]==50 && p.r_items[1]->data[3]==1);
+        auto& m=d.exact_parts[1].items.front().data;
+        assert(std::abs(m[0])<1e-5 && std::abs(m[4]-1.2f)<1e-5 && std::abs(m[8]+1.6f)<1e-5);
+        assert(std::abs(m[5]-.8f)<1e-5 && std::abs(m[9]-.6f)<1e-5);
+        collect({-1,69,0});
+        assert(std::abs(p.items.front().data[0]-2.f*(484-361)/228)<1e-5);
+        collect({-1,72,0}); assert(p.r_items.empty());
+        collect({500,50,0}); assert(d.m_visibles[10].empty());
+    }
+    // Published lists are immutable for all context readers until they join.
+    for (int generation=0;generation<16;++generation) {
+        collect({0,50,0});
+        std::array<std::thread,4> readers;
+        for (auto& worker:readers) worker=std::thread([&]{
+            assert(d.exact_view.instance_count==3);
+            for (int r=0;r<100;++r) {
+                const auto& rows=*d.m_visibles[12][0];
+                assert(rows.size()==2 && rows[0]->data[7]==50);
+            }
+        });
+        for (auto& worker:readers) worker.join();
+        collect({500,50,0});
+    }
+    const auto pristine=bytes;
+    auto corrupt=[&](size_t pos,auto value){
+        bytes=pristine;std::memcpy(bytes.data()+pos,&value,sizeof value);assert(!valid()&&!v.models);
+    };
+    corrupt(0,Word(2));corrupt(4,Word(7));corrupt(16,Word(9));corrupt(28,Word(4));
+    corrupt(36,Word(2));corrupt(40,0.f);corrupt(44,std::numeric_limits<float>::quiet_NaN());
+    corrupt(36+36,-1.f);corrupt(36+24,0.f);
+    bytes=pristine; bytes.pop_back();assert(!valid());
+    bytes.clear();
+    for(Word x:{1,2,0,0,0,0,0}) append(bytes,x);
+    assert(valid() && !v.instance_count);
+}
