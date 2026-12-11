@@ -856,6 +856,9 @@ float g_op22_hud_inertion_spring = 1.f; // OP22 (27.11): инерция 2-го �
 float g_op22_hud_steps = 1.f; // OP22 (27.11): толчок рук на шаге, 0 - выкл
 float g_op22_hud_hit = 1.f; // OP22 (27.11): толчок рук от попадания, 0 - выкл
 float g_op22_ads_arc = 1.f; // OP22 (27.11): прицеливание по дуге и досыл, 0 - выкл
+// OP22 (11.12 ads settle): толчок «досыл в плечо» в конце входа в прицел; 0 - нет (пользователь: «дрожь на полсекунды
+// в конце входа в коллиматор», СВУ-А и др.), 1 - как было (часть op22_ads_arc)
+float g_op22_ads_settle = 0.f;
 // OP22 (05.12 ads): вход в прицел. smooth 1 - время входа = zoom_rotate_time (без удвоения OGSR) по плавной кривой
 // (медленный старт и конец), 0 - прежний OGSR (вдвое быстрее, рывок в начале); time - множитель времени входа;
 // fov 1 - увеличение камеры у механики/коллиматоров нарастает вместе с худом (Actor.cpp), 0 - сразу целевое
@@ -1062,10 +1065,10 @@ void CHudItem::op22_UpdateProcedural(Fvector& offs, Fvector& rot, bool aiming, u
         offs.y -= 0.010f * arc;
         offs.x -= 0.004f * arc;
         rot.z += deg2rad(3.f) * arc;
-        if (!axial_entry && m_op22_prev_zoom < 0.999f && zf >= 0.999f)
+        if (!axial_entry && g_op22_ads_settle > 0.f && m_op22_prev_zoom < 0.999f && zf >= 0.999f) // OP22 (11.12 ads settle)
         {
-            m_op22_rec_pos_v.z -= 0.05f * g_op22_ads_arc; // досыл в плечо
-            m_op22_rec_rot_v.x -= deg2rad(0.6f) * g_op22_ads_arc;
+            m_op22_rec_pos_v.z -= 0.05f * g_op22_ads_arc * g_op22_ads_settle; // досыл в плечо
+            m_op22_rec_rot_v.x -= deg2rad(0.6f) * g_op22_ads_arc * g_op22_ads_settle;
         }
         m_op22_prev_zoom = zf;
     }

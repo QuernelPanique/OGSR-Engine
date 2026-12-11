@@ -310,6 +310,8 @@ void op22_register_console()
         add(xr_new<CCC_Float>("op22_hud_steps", &g_op22_hud_steps, 0.f, 3.f));
         add(xr_new<CCC_Float>("op22_hud_hit", &g_op22_hud_hit, 0.f, 3.f));
         add(xr_new<CCC_Float>("op22_ads_arc", &g_op22_ads_arc, 0.f, 3.f));
+        extern float g_op22_ads_settle; // OP22 (11.12 ads settle)
+        add(xr_new<CCC_Float>("op22_ads_settle", &g_op22_ads_settle, 0.f, 3.f));
         // OP22 (05.12 ads): плавный вход в прицел, множитель времени входа, увеличение камеры вместе с худом (HudItem.cpp)
         extern float g_op22_ads_smooth, g_op22_ads_time, g_op22_ads_fov;
         add(xr_new<CCC_Float>("op22_ads_smooth", &g_op22_ads_smooth, 0.f, 1.f));
